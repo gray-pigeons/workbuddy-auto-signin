@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package release zip
+        run: |
+          PKG="workbuddy-auto-signin-${GITHUB_REF_NAME}"
+          mkdir -p "$PKG"
+
+          # 主脚本
+          cp signin.py qoder_signin.py trae_signin.py notify_test.py "$PKG/"
+
+          # 通知系统
+          cp -r notify "$PKG/notify"
+          cp notify_config.json.example "$PKG/"
+
+          # 安装脚本
+          cp install-windows.ps1 install-qoder-windows.ps1 \
+             install-qoder-macos.sh install-trae-windows.ps1 \
+             uninstall-qoder-macos.sh workbuddy-auto-signin.plist.example "$PKG/"
+
+          # 文档与元信息
+          cp README.md LICENSE .gitignore "$PKG/"
+          cp -r docs "$PKG/docs"
+
+          # 打包
+          cd "$PKG"
+          zip -r "../${PKG}.zip" .
+          cd ..
+          echo "Package size: $(du -h ${PKG}.zip | cut -f1)"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: workbuddy-auto-signin-${{ github.ref_name }}.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false

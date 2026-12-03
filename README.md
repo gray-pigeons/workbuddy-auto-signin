@@ -60,7 +60,7 @@
 | ⏰ | **双定时模式** —— AI 自动化（跨平台）或系统级静默（Win / macOS，零 token） |
 | 👥 | **多账号** —— 绑定多个账号后，一个账号跑完自动切下一个；任一账号失败不影响其余账号 |
 | 📣 | **智能汇报** —— 一行 JSON，如 `成功领取 100 积分（连续 7 天，累计 700 积分）` |
-| 📨 | **通知推送** —— 签到完成后自动推送企业微信群机器人消息，支持多平台汇总与扩展渠道 |
+| 📨 | **通知推送** —— 签到完成后自动推送企业微信群机器人 / Server酱消息，支持多平台汇总与扩展渠道 |
 | 💪 | **健壮** —— 兼容明文与受支持的加密凭据，区分格式错误、认证拒绝、权限限制及非签到季 |
 | 🌍 | **跨平台** —— 自动探测 Windows / macOS / Linux 凭据文件 |
 | 🔐 | **无密钥** —— 仓库不含任何密钥，只读取运行者本机登录凭据 |
@@ -78,7 +78,51 @@
 
 ---
 
-## ⏰ 每日定时自动化
+## 🚀 快速开始
+
+想先手动跑一次、确认脚本可用：
+
+```bash
+git clone https://github.com/gray-pigeons/workbuddy-auto-signin.git
+cd workbuddy-auto-signin
+python signin.py auto
+```
+
+看到 `今日已签过` 或 `成功领取 N 积分`，就说明跑通了。
+
+> [!NOTE]
+> 下文所有命令都以 `python` 为例。macOS / Linux 上若提示 `command not found`，把 `python` 换成 `python3` 即可。
+
+<details>
+<summary>📖 全部命令</summary>
+
+```bash
+python signin.py auto           # 签到 + 成长中心（礼物 / 任务 / 补登 / 连登兑换 / 抽奖 / Buddy）
+python signin.py silent         # 同 auto，但输出写入日志文件而非 stdout（配合定时任务静默运行）
+python signin.py growth         # 仅成长中心（不签到）
+python signin.py silent-poll    # 轮询：补签（未签才签）+ 成长中心，空跑不写日志（配合模式 B 的轮询任务）
+python signin.py silent-growth  # silent-poll 的旧名，行为完全相同（老计划任务仍可用）
+python signin.py status         # 仅查签到状态（调试）
+python signin.py doctor         # 离线检查凭据格式及运行时能力，不解密、不联网
+python signin.py claim          # 仅领取签到（调试，幂等）
+python signin.py all            # 查签到状态 + 领取（调试）
+
+# 多账号（详见下面「多账号」一节）
+python signin.py bind <账号名>              # 把客户端当前登录的账号绑定为这个名字
+python signin.py accounts                   # 查看已绑定账号
+python signin.py use <账号名>               # 切换当前账号（单账号命令默认用它）
+python signin.py unbind <账号名>            # 解绑并删除该账号的凭据副本
+python signin.py auto --account <账号名>    # 只跑指定账号
+python signin.py auto --account current     # 只跑客户端当前登录账号，忽略已绑定账号
+```
+
+</details>
+
+---
+
+<a id="workbuddy"></a>
+
+## ⏰ WorkBuddy 每日定时自动化
 
 本脚本依赖本机桌面端的登录态，因此定时必须跑在本机。提供**两种定时模式**，按需选择：
 
@@ -265,48 +309,6 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/workbuddy-auto-signin.pl
 
 ---
 
-## 🛠️ 手动运行（调试用）
-
-想先手动跑一次、确认脚本可用：
-
-```bash
-git clone https://github.com/gray-pigeons/workbuddy-auto-signin.git
-cd workbuddy-auto-signin
-python signin.py auto
-```
-
-看到 `今日已签过` 或 `成功领取 N 积分`，就说明跑通了。
-
-> [!NOTE]
-> 下文所有命令都以 `python` 为例。macOS / Linux 上若提示 `command not found`，把 `python` 换成 `python3` 即可。
-
-<details>
-<summary>📖 全部命令</summary>
-
-```bash
-python signin.py auto           # 签到 + 成长中心（礼物 / 任务 / 补登 / 连登兑换 / 抽奖 / Buddy）
-python signin.py silent         # 同 auto，但输出写入日志文件而非 stdout（配合定时任务静默运行）
-python signin.py growth         # 仅成长中心（不签到）
-python signin.py silent-poll    # 轮询：补签（未签才签）+ 成长中心，空跑不写日志（配合模式 B 的轮询任务）
-python signin.py silent-growth  # silent-poll 的旧名，行为完全相同（老计划任务仍可用）
-python signin.py status         # 仅查签到状态（调试）
-python signin.py doctor         # 离线检查凭据格式及运行时能力，不解密、不联网
-python signin.py claim          # 仅领取签到（调试，幂等）
-python signin.py all            # 查签到状态 + 领取（调试）
-
-# 多账号（详见下面「多账号」一节）
-python signin.py bind <账号名>              # 把客户端当前登录的账号绑定为这个名字
-python signin.py accounts                   # 查看已绑定账号
-python signin.py use <账号名>               # 切换当前账号（单账号命令默认用它）
-python signin.py unbind <账号名>            # 解绑并删除该账号的凭据副本
-python signin.py auto --account <账号名>    # 只跑指定账号
-python signin.py auto --account current     # 只跑客户端当前登录账号，忽略已绑定账号
-```
-
-</details>
-
----
-
 ## 👥 多账号
 
 > [!NOTE]
@@ -433,106 +435,6 @@ Windows 按 `WORKBUDDY_EXE → 默认安装目录 → 注册表` 的顺序发现
 
 ---
 
-## 🔧 配置
-
-<details>
-<summary>查看 WorkBuddy 环境变量</summary>
-
-| 环境变量 | 作用 |
-|---|---|
-| `WORKBUDDY_AUTH_FILE` | 自动探测失败时，手动指定凭据文件路径 |
-| `WORKBUDDY_ACCOUNTS_DIR` | 多账号清单与凭据副本的存放目录（默认脚本同目录的 `accounts/`）。目录里是本机登录凭据副本，建议放在只允许自己访问的位置 |
-| `WORKBUDDY_EXE` | 指定与加密凭据对应的客户端**可执行文件**；Windows 5.12.1+ 请指向 `versions/<版本>/WorkBuddy-app.exe`（旧版为 `WorkBuddy.exe`，AI 版为 `WorkBuddyAI.exe`），macOS 为 `.app/Contents/MacOS/` 内实际可执行文件。路径错误时直接报告，不静默回退 |
-| `WORKBUDDY_SIGNIN_LOG` | `silent` 模式下日志文件路径（默认 `signin.log`） |
-| `WORKBUDDY_SERVERCHAN_SENDKEY` | 可选：Server酱 Turbo / Server酱³ 的 SendKey；配置后，`auto` / `silent` 每次执行发送一条脱敏汇报 |
-| `WORKBUDDY_BUDGET_SECONDS` | 单次运行的网络请求时间预算。签到类命令默认 `420`（7 分钟）、上限 `540`；`silent-poll` / `silent-growth` 轮询默认 `180`、上限 `240`。**Windows 上须为正数且小于对应计划任务的 `ExecutionTimeLimit`**（macOS launchd 无此限制）。非法值、`≤0` 或超上限都会夹到安全值，并在输出里附 `config_warning` |
-| `WORKBUDDY_GROWTH_LOG_EMPTY` | 设为 `1`（或 `true`/`yes`/`on`）时，`silent-poll` 连空跑也写日志；默认只在领到东西或出错时记录 |
-| `WORKBUDDY_CAMPAIGN_CODES` | 可选：逗号分隔的官方 `portal/activity/tasks` 活动码列表；未设时自动扫描横幅关联与内置活动码 |
-
-</details>
-
-> [!NOTE]
-> 时间预算须小于计划任务的 `ExecutionTimeLimit`。两个任务的时限不同，所以上限也分开算：签到任务 PT10M → 上限 `540`，轮询任务 PT5M → 上限 `240`，各留 60 秒给解释器启动和收尾。网络异常时单个请求最坏要耗 30 秒，若不设上限，接口逐个超时会把任务跑穿被系统强杀——而结果是在最后才写日志的，当天记录会整条丢失。预算耗尽时脚本主动收尾并如实记录，剩余项留到下次。
->
-> 若你要调整某个任务的 `ExecutionTimeLimit`，须同步改 `signin.py` 顶部对应的 `MAX_BUDGET_SECONDS` / `POLL_MAX_BUDGET_SECONDS`（分别对应签到任务与轮询任务）。
->
-> macOS 的 launchd **没有** `ExecutionTimeLimit` 这类外部时限，不会把跑久了的任务强杀，所以上面的上限只是 Windows 侧的约束；macOS 上脚本内置的时间预算就是唯一的兜底，保持默认即可。
-
----
-
-## 📲 可选：Server酱每日签到通知
-
-Linux 小主机可以用 cron 直接运行脚本，并通过 [Server酱 Turbo](https://sct.ftqq.com/) 或 [Server酱³](https://sc3.ft07.com/) 接收每日签到汇报。先在对应平台配置接收渠道并取得 SendKey，再将它设置到运行 `signin.py` 的环境中。无需安装额外 Python 包，脚本仍可单文件部署。
-
-手动运行示例：
-
-```bash
-export WORKBUDDY_SERVERCHAN_SENDKEY='替换为你的 SendKey'
-python3 /你的路径/workbuddy-auto-signin/signin.py auto
-```
-
-cron 不会自动继承终端里临时 export 的变量。可在 `crontab -e` 中给每日任务配置：
-
-```cron
-WORKBUDDY_SERVERCHAN_SENDKEY=替换为你的SendKey
-5 0 * * * /usr/bin/python3 /你的路径/workbuddy-auto-signin/signin.py silent
-```
-
-- 不配置 SendKey 时不发送通知。`SCT...` 使用 Turbo，`sctp<用户编号>t...` 使用 Server酱³ 的官方接口。
-- 仅 `auto` / `silent` 发送：成功、已签过、无活动或失败都会汇报；多账号轮转后汇总成一条。普通轮询、查询、自检和账号管理命令不推送。
-- 每次执行发送一次，不做跨次去重。重复运行或用 `auto` 做成长轮询会增加消息数，请按渠道额度安排频率。
-- 发送内容取自脱敏后的 `report`，可能含账号别名；不发送完整接口响应或认证请求头。SendKey 应保存在本机配置中，不要提交到仓库。
-- 推送请求的超时为 5 秒，不重试。失败时在本地输出或日志里附 `notification_warning`，签到结果和退出码保持原有含义。
-
----
-
-## 🧪 排错
-
-需要处理的结果会在 `update_hint` 中附上更新和反馈链接。先核对计划任务或 AI 自动化实际运行的 `signin.py` 路径。通过 Git 克隆安装时，可在仓库目录运行 `git pull --ff-only`。直接下载脚本时，请从项目仓库下载最新版并替换对应文件。[项目仓库](https://github.com/88lin/workbuddy-auto-signin)
-
-也可以把下面这段指令交给 AI 助手。
-
-> 帮我确认 WorkBuddy 自动签到实际用的是哪份脚本，再把它更新到官方仓库最新版。保留本机的账号配置和定时任务，更新后运行 `python signin.py doctor` 和 `python signin.py status`，告诉我检查结果。[项目仓库](https://github.com/88lin/workbuddy-auto-signin)
-
-<details>
-<summary>查看详细错误码与处理方法</summary>
-
-| 现象 | 处理 |
-|---|---|
-| `NO_AUTH / 未找到登录凭据` | 先登录一次 WorkBuddy 桌面端（Linux 则是 CodeBuddy CLI）；或设置 `WORKBUDDY_AUTH_FILE` |
-| `NO_AUTH / WORKBUDDY_AUTH_FILE 指向的文件不存在` | 环境变量路径写错了——核对 `looked_in` 字段里的实际路径 |
-| `NO_SESSION` | 本地缺少登录会话或必要字段，请先登录客户端 |
-| `AUTH_ERROR / INVALID_FORMAT` | 凭据结构或令牌格式无效；先检查凭据来源和客户端版本 |
-| `AUTH_ERROR / UNSUPPORTED_ENVELOPE` | 加密格式尚不支持，请更新脚本；反复重新登录不会解决格式不兼容 |
-| `AUTH_ERROR / RUNTIME_NOT_FOUND` 或 `INVALID_RUNTIME_PATH` | 检查客户端安装位置，设置正确的 `WORKBUDDY_EXE` |
-| `AUTH_ERROR / RUNTIME_UNAVAILABLE` 或 `HELPER_PROTOCOL` | 所选运行时不具备所需能力或返回无效结果，请检查客户端和脚本版本 |
-| `AUTH_ERROR / KEY_MISMATCH` 或 `DECRYPT_FAILED` | 检查所选客户端是否与凭据匹配，以及凭据是否完整；多版本安装可用 `WORKBUDDY_EXE` 明确选择 |
-| `AUTH_ERROR / HELPER_TIMEOUT` | 凭据助手超时并已停止，稍后重试或检查运行时 |
-| `AUTH_REJECTED / HTTP 401` | 服务端拒绝认证；检查客户端登录状态、凭据对应的服务地址及脚本版本，不能仅凭 401 断言过期 |
-| `FORBIDDEN / HTTP 403` | 服务端拒绝操作，检查账号权限或活动条件；已知“兑换档位未解锁”仍按正常业务状态处理 |
-| `INACTIVE / 签到活动未开启` | 非签到季，属正常，无需处理 |
-| `NETWORK / 网络不可达` | 断网或服务端不可用，**非**登录问题。脚本内置退避重试（5/15/30/60/90 秒，受时间预算约束），跨得过"刚开机网络还没就绪"那几十秒；仍失败就等下一次运行 |
-| `TIMEOUT / 已达本次运行时间预算` | 网络严重超时导致预算耗尽，已领到的部分照常记录，剩余项下次再领 |
-| `ERROR / 登录凭据文件不是合法 JSON` | 本地凭据文件损坏——重新登录一次 WorkBuddy 桌面端即可重建 |
-| `ERROR / 脚本运行异常（...）` | 异常不会静默丢失：`silent` 模式会写进 `signin.log`；可重跑 `python signin.py status` 看原始返回 |
-| 00:05 那次失败，连签却没断 | 正常——轮询任务（01/05/09/13/17/21 点）会先查状态，未签就补上。补签那轮日志会带 `"trigger": "poll"` |
-| 连登兑换「进阶」未解锁（连登天数不足） | 正常——三档分别要连登满 7 / 14 / 28 天，天数不够时服务端返回 403，脚本按常态处理，不记为失败 |
-| 旧日志反复出现 `date is not broken, no makeup needed` | 旧版误把已补登记录当作待补日期；更新脚本即可。新版从活跃日历选断点；查询后日期已被补上的情况按正常状态跳过 |
-| 查补登日历失败 / 补登模块异常 / 补登失败 | 本轮停止补登，失败原因写入 `report`，并返回非零退出码与 `needs_attention: true`；已领取的签到积分和其他奖励仍保留 |
-| `signin.log` 里查不到轮询记录 | 正常——空跑（已签过 / Buddy 还在路上 / 今日名额已用完）默认不落盘。想逐轮查看就设 `WORKBUDDY_GROWTH_LOG_EMPTY=1` |
-| 轮询任务一直显示「今日旅行名额已用完」 | 服务端每日只放行一次派出，当天已派过就会这样，属正常。第二天自动恢复 |
-| 调试原始返回 | `python signin.py status` 或 `python signin.py all` |
-| `EXPIRED` / 多账号里某个账号 `AUTH_REJECTED` | 该账号的凭据快照已过期或被服务端拒绝：重新登录它，再 `python signin.py bind <名字> --force` |
-| `DEFERRED` / 多账号提示留到下一轮 | 时间预算不够再跑一个账号，属正常保护；账号数多时调大 `WORKBUDDY_BUDGET_SECONDS`（须小于计划任务时限） |
-| `MISSING` / 凭据副本丢失 | `accounts/` 里的快照被删了：重新登录该账号后 `python signin.py bind <名字> --force` |
-
-</details>
-
-> [!IMPORTANT]
-> 需要处理的结果会附 `needs_attention: true`；静默模式也会记录认证错误。成长中心部分步骤成功不会掩盖其他步骤的硬失败，失败原因会同时进入 `report`。`status` / `claim` / `all` 请求失败返回非零退出码，`all` 的状态查询失败时不会继续领取。
-
----
-
 <a id="qoder-cn"></a>
 
 ## 🎁 可选：Qoder 每日 100 Credits
@@ -647,9 +549,7 @@ macOS：
 bash uninstall-qoder-macos.sh
 ```
 
-### 配置
-
-登录态、服务地址和设备组件的环境变量覆盖项用于默认的 Qoder CN 模式。日志设置适用于两版。
+### Qoder 配置
 
 | 环境变量 | 作用 |
 |---|---|
@@ -668,6 +568,8 @@ bash uninstall-qoder-macos.sh
 > Credits 领取接口同样是从桌面端行为推导的，服务端改一版就可能失效。脚本只读取运行者本机对应版本的 Qoder 登录态。使用风险自负，请遵守 Qoder 的服务条款。
 
 ---
+
+<a id="trae-solo-cn"></a>
 
 ## 🎁 可选：TRAE SOLO CN 自动签到
 
@@ -696,11 +598,15 @@ TRAE 签到接口及登录态格式根据客户端实现和公开自动化项目
 
 ---
 
-## 📣 签到结果通知推送
+<a id="notify"></a>
 
-签到完成后，脚本可通过已配置的渠道自动推送签到结果到企业微信群等。当前已实现**企业微信群机器人 Webhook**，并预留钉钉、飞书、通用 Webhook 渠道配置。
+## 📣 通知推送
 
-### 快速开始
+签到完成后，脚本可通过已配置的渠道自动推送签到结果。当前已实现**企业微信群机器人 Webhook**和**Server酱**，并预留钉钉、飞书、通用 Webhook 渠道配置。
+
+### 企业微信群机器人
+
+#### 快速开始
 
 ```bash
 # 1. 复制配置模板
@@ -713,7 +619,7 @@ cp notify_config.json.example notify_config.json
 python notify_test.py
 ```
 
-### 消息效果
+#### 消息效果
 
 企业微信群收到 markdown 消息：
 
@@ -736,7 +642,7 @@ python notify_test.py
 
 三个平台（WorkBuddy / Qoder CN / TRAE SOLO CN）签到完成后都会自动推送类似消息，标题自动显示平台名。轮询空跑不刷屏，只有真正领到东西或有失败时才推送。
 
-### 配置文件
+#### 配置文件
 
 | 字段 | 说明 |
 |---|---|
@@ -746,12 +652,140 @@ python notify_test.py
 
 详细配置方法、多平台字段适配、消息数据结构与扩展新渠道的完整流程见[通知系统配置与集成指南](docs/notification-guide.md)。
 
-### 扩展新渠道
+#### 扩展新渠道
 
 新增渠道只需 3 步：在 `notify/channels/` 下创建模块实现 `send()` → 在注册表 `CHANNELS` 添加一行 → 配置文件设 `enabled: true`。钉钉、飞书、通用 Webhook 的配置结构已预留。
 
 > [!NOTE]
 > `notify_config.json` 含 webhook 地址，已加入 `.gitignore`，不要提交到 git。
+
+---
+
+### Server酱每日签到通知
+
+Linux 小主机可以用 cron 直接运行脚本，并通过 [Server酱 Turbo](https://sct.ftqq.com/) 或 [Server酱³](https://sc3.ft07.com/) 接收每日签到汇报。先在对应平台配置接收渠道并取得 SendKey，再将它设置到运行 `signin.py` 的环境中。无需安装额外 Python 包，脚本仍可单文件部署。
+
+手动运行示例：
+
+```bash
+export WORKBUDDY_SERVERCHAN_SENDKEY='替换为你的 SendKey'
+python3 /你的路径/workbuddy-auto-signin/signin.py auto
+```
+
+cron 不会自动继承终端里临时 export 的变量。可在 `crontab -e` 中给每日任务配置：
+
+```cron
+WORKBUDDY_SERVERCHAN_SENDKEY=替换为你的SendKey
+5 0 * * * /usr/bin/python3 /你的路径/workbuddy-auto-signin/signin.py silent
+```
+
+- 不配置 SendKey 时不发送通知。`SCT...` 使用 Turbo，`sctp<用户编号>t...` 使用 Server酱³ 的官方接口。
+- 仅 `auto` / `silent` 发送：成功、已签过、无活动或失败都会汇报；多账号轮转后汇总成一条。普通轮询、查询、自检和账号管理命令不推送。
+- 每次执行发送一次，不做跨次去重。重复运行或用 `auto` 做成长轮询会增加消息数，请按渠道额度安排频率。
+- 发送内容取自脱敏后的 `report`，可能含账号别名；不发送完整接口响应或认证请求头。SendKey 应保存在本机配置中，不要提交到仓库。
+- 推送请求的超时为 5 秒，不重试。失败时在本地输出或日志里附 `notification_warning`，签到结果和退出码保持原有含义。
+
+---
+
+## 🔧 配置
+
+<details>
+<summary>查看全部环境变量（WorkBuddy / Qoder / TRAE / 通知）</summary>
+
+### WorkBuddy
+
+| 环境变量 | 作用 |
+|---|---|
+| `WORKBUDDY_AUTH_FILE` | 自动探测失败时，手动指定凭据文件路径 |
+| `WORKBUDDY_ACCOUNTS_DIR` | 多账号清单与凭据副本的存放目录（默认脚本同目录的 `accounts/`）。目录里是本机登录凭据副本，建议放在只允许自己访问的位置 |
+| `WORKBUDDY_EXE` | 指定与加密凭据对应的客户端**可执行文件**；Windows 5.12.1+ 请指向 `versions/<版本>/WorkBuddy-app.exe`（旧版为 `WorkBuddy.exe`，AI 版为 `WorkBuddyAI.exe`），macOS 为 `.app/Contents/MacOS/` 内实际可执行文件。路径错误时直接报告，不静默回退 |
+| `WORKBUDDY_SIGNIN_LOG` | `silent` 模式下日志文件路径（默认 `signin.log`） |
+| `WORKBUDDY_SERVERCHAN_SENDKEY` | 可选：Server酱 Turbo / Server酱³ 的 SendKey；配置后，`auto` / `silent` 每次执行发送一条脱敏汇报 |
+| `WORKBUDDY_BUDGET_SECONDS` | 单次运行的网络请求时间预算。签到类命令默认 `420`（7 分钟）、上限 `540`；`silent-poll` / `silent-growth` 轮询默认 `180`、上限 `240`。**Windows 上须为正数且小于对应计划任务的 `ExecutionTimeLimit`**（macOS launchd 无此限制）。非法值、`≤0` 或超上限都会夹到安全值，并在输出里附 `config_warning` |
+| `WORKBUDDY_GROWTH_LOG_EMPTY` | 设为 `1`（或 `true`/`yes`/`on`）时，`silent-poll` 连空跑也写日志；默认只在领到东西或出错时记录 |
+| `WORKBUDDY_CAMPAIGN_CODES` | 可选：逗号分隔的官方 `portal/activity/tasks` 活动码列表；未设时自动扫描横幅关联与内置活动码 |
+
+### Qoder
+
+| 环境变量 | 作用 |
+|---|---|
+| `QODER_AUTH_DIR` | 指定 Qoder CN 数据目录；Windows 默认扫描 `%APPDATA%\com.qodercn.app*`，macOS 默认扫描 `~/Library/Application Support/com.qodercn.app*` |
+| `QODER_TOKEN` | 手动提供 access token（Linux 或调试用；优先于本地登录态） |
+| `QODER_BASE_URL` | 覆盖 API 端点，默认 `https://openapi.qoder.com.cn` |
+| `QODER_EXE` | macOS：指定 Qoder CN 可执行文件（默认 `/Applications/Qoder CN.app`） |
+| `QODER_UMID_EXE` | 指定客户端自带的 `runtime-info.exe`（Windows；自动探测失败时） |
+| `QODER_SIGNIN_LOG` | `silent` 模式的日志路径（默认 `qoder_signin.log`） |
+| `QODER_SIGNIN_LOG_EMPTY=1` | 空跑也写日志 |
+
+### TRAE SOLO CN
+
+| 环境变量 | 作用 |
+|---|---|
+| `TRAE_AUTH_DIR` | 自定义 TRAE SOLO CN 数据目录 |
+| `TRAE_SIGNIN_LOG` | 静默模式日志路径（默认 `trae_signin.log`） |
+| `TRAE_SIGNIN_LOG_EMPTY=1` | 空跑也写日志 |
+
+### 通知
+
+| 环境变量 | 作用 |
+|---|---|
+| `WORKBUDDY_NOTIFY_CONFIG` | 通知配置文件路径，默认脚本同目录的 `notify_config.json` |
+
+</details>
+
+> [!NOTE]
+> 时间预算须小于计划任务的 `ExecutionTimeLimit`。两个任务的时限不同，所以上限也分开算：签到任务 PT10M → 上限 `540`，轮询任务 PT5M → 上限 `240`，各留 60 秒给解释器启动和收尾。网络异常时单个请求最坏要耗 30 秒，若不设上限，接口逐个超时会把任务跑穿被系统强杀——而结果是在最后才写日志的，当天记录会整条丢失。预算耗尽时脚本主动收尾并如实记录，剩余项留到下次。
+>
+> 若你要调整某个任务的 `ExecutionTimeLimit`，须同步改 `signin.py` 顶部对应的 `MAX_BUDGET_SECONDS` / `POLL_MAX_BUDGET_SECONDS`（分别对应签到任务与轮询任务）。
+>
+> macOS 的 launchd **没有** `ExecutionTimeLimit` 这类外部时限，不会把跑久了的任务强杀，所以上面的上限只是 Windows 侧的约束；macOS 上脚本内置的时间预算就是唯一的兜底，保持默认即可。
+
+---
+
+## 🧪 排错
+
+需要处理的结果会在 `update_hint` 中附上更新和反馈链接。先核对计划任务或 AI 自动化实际运行的 `signin.py` 路径。通过 Git 克隆安装时，可在仓库目录运行 `git pull --ff-only`。直接下载脚本时，请从项目仓库下载最新版并替换对应文件。[项目仓库](https://github.com/88lin/workbuddy-auto-signin)
+
+也可以把下面这段指令交给 AI 助手。
+
+> 帮我确认 WorkBuddy 自动签到实际用的是哪份脚本，再把它更新到官方仓库最新版。保留本机的账号配置和定时任务，更新后运行 `python signin.py doctor` 和 `python signin.py status`，告诉我检查结果。[项目仓库](https://github.com/88lin/workbuddy-auto-signin)
+
+<details>
+<summary>查看详细错误码与处理方法</summary>
+
+| 现象 | 处理 |
+|---|---|
+| `NO_AUTH / 未找到登录凭据` | 先登录一次 WorkBuddy 桌面端（Linux 则是 CodeBuddy CLI）；或设置 `WORKBUDDY_AUTH_FILE` |
+| `NO_AUTH / WORKBUDDY_AUTH_FILE 指向的文件不存在` | 环境变量路径写错了——核对 `looked_in` 字段里的实际路径 |
+| `NO_SESSION` | 本地缺少登录会话或必要字段，请先登录客户端 |
+| `AUTH_ERROR / INVALID_FORMAT` | 凭据结构或令牌格式无效；先检查凭据来源和客户端版本 |
+| `AUTH_ERROR / UNSUPPORTED_ENVELOPE` | 加密格式尚不支持，请更新脚本；反复重新登录不会解决格式不兼容 |
+| `AUTH_ERROR / RUNTIME_NOT_FOUND` 或 `INVALID_RUNTIME_PATH` | 检查客户端安装位置，设置正确的 `WORKBUDDY_EXE` |
+| `AUTH_ERROR / RUNTIME_UNAVAILABLE` 或 `HELPER_PROTOCOL` | 所选运行时不具备所需能力或返回无效结果，请检查客户端和脚本版本 |
+| `AUTH_ERROR / KEY_MISMATCH` 或 `DECRYPT_FAILED` | 检查所选客户端是否与凭据匹配，以及凭据是否完整；多版本安装可用 `WORKBUDDY_EXE` 明确选择 |
+| `AUTH_ERROR / HELPER_TIMEOUT` | 凭据助手超时并已停止，稍后重试或检查运行时 |
+| `AUTH_REJECTED / HTTP 401` | 服务端拒绝认证；检查客户端登录状态、凭据对应的服务地址及脚本版本，不能仅凭 401 断言过期 |
+| `FORBIDDEN / HTTP 403` | 服务端拒绝操作，检查账号权限或活动条件；已知"兑换档位未解锁"仍按正常业务状态处理 |
+| `INACTIVE / 签到活动未开启` | 非签到季，属正常，无需处理 |
+| `NETWORK / 网络不可达` | 断网或服务端不可用，**非**登录问题。脚本内置退避重试（5/15/30/60/90 秒，受时间预算约束），跨得过"刚开机网络还没就绪"那几十秒；仍失败就等下一次运行 |
+| `TIMEOUT / 已达本次运行时间预算` | 网络严重超时导致预算耗尽，已领到的部分照常记录，剩余项下次再领 |
+| `ERROR / 登录凭据文件不是合法 JSON` | 本地凭据文件损坏——重新登录一次 WorkBuddy 桌面端即可重建 |
+| `ERROR / 脚本运行异常（...）` | 异常不会静默丢失：`silent` 模式会写进 `signin.log`；可重跑 `python signin.py status` 看原始返回 |
+| 00:05 那次失败，连签却没断 | 正常——轮询任务（01/05/09/13/17/21 点）会先查状态，未签就补上。补签那轮日志会带 `"trigger": "poll"` |
+| 连登兑换「进阶」未解锁（连登天数不足） | 正常——三档分别要连登满 7 / 14 / 28 天，天数不够时服务端返回 403，脚本按常态处理，不记为失败 |
+| 旧日志反复出现 `date is not broken, no makeup needed` | 旧版误把已补登记录当作待补日期；更新脚本即可。新版从活跃日历选断点；查询后日期已被补上的情况按正常状态跳过 |
+| 查补登日历失败 / 补登模块异常 / 补登失败 | 本轮停止补登，失败原因写入 `report`，并返回非零退出码与 `needs_attention: true`；已领取的签到积分和其他奖励仍保留 |
+| `signin.log` 里查不到轮询记录 | 正常——空跑（已签过 / Buddy 还在路上 / 今日名额已用完）默认不落盘。想逐轮查看就设 `WORKBUDDY_GROWTH_LOG_EMPTY=1` |
+| 轮询任务一直显示「今日旅行名额已用完」 | 服务端每日只放行一次派出，当天已派过就会这样，属正常。第二天自动恢复 |
+| 调试原始返回 | `python signin.py status` 或 `python signin.py all` |
+| `EXPIRED` / 多账号里某个账号 `AUTH_REJECTED` | 该账号的凭据快照已过期或被服务端拒绝：重新登录它，再 `python signin.py bind <名字> --force` |
+| `DEFERRED` / 多账号提示留到下一轮 | 时间预算不够再跑一个账号，属正常保护；账号数多时调大 `WORKBUDDY_BUDGET_SECONDS`（须小于计划任务时限） |
+| `MISSING` / 凭据副本丢失 | `accounts/` 里的快照被删了：重新登录该账号后 `python signin.py bind <名字> --force` |
+
+</details>
+
+> [!IMPORTANT]
+> 需要处理的结果会附 `needs_attention: true`；静默模式也会记录认证错误。成长中心部分步骤成功不会掩盖其他步骤的硬失败，失败原因会同时进入 `report`。`status` / `claim` / `all` 请求失败返回非零退出码，`all` 的状态查询失败时不会继续领取。
 
 ---
 
@@ -772,11 +806,16 @@ python notify_test.py
 
 ---
 
-## 📊 Star History
+## 📈 GitHub 统计与 Star
 
 <div align="center">
 
-[![Star History Chart](https://img.shields.io/github/stars/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/stargazers)
+[![Stars](https://img.shields.io/github/stars/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/stargazers)
+[![Forks](https://img.shields.io/github/forks/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/forks)
+[![Watchers](https://img.shields.io/github/watchers/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/watchers)
+[![Open Issues](https://img.shields.io/github/issues/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&color=3B82F6)](https://github.com/gray-pigeons/workbuddy-auto-signin/issues)
+[![CI](https://img.shields.io/github/actions/workflow/status/gray-pigeons/workbuddy-auto-signin/tests.yml?style=flat&logo=github&logoColor=white&label=CI&color=10B981)](https://github.com/gray-pigeons/workbuddy-auto-signin/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&label=Release&color=8B5CF6)](https://github.com/gray-pigeons/workbuddy-auto-signin/releases)
 
 **看到这儿了，说明这脚本大概率对你有用 —— 那就[点个 ⭐ Star](https://github.com/gray-pigeons/workbuddy-auto-signin) 吧**
 
@@ -789,18 +828,3 @@ python notify_test.py
 ## 📄 协议
 
 [MIT](LICENSE) · © 2026 原作者 [88lin](https://dev.88lin.eu.org/) · 当前维护者：[gray-pigeons](https://github.com/gray-pigeons) · 仓库：[gray-pigeons/workbuddy-auto-signin](https://github.com/gray-pigeons/workbuddy-auto-signin)
-
----
-
-## 📈 GitHub 统计
-
-<div align="center">
-
-[![Stars](https://img.shields.io/github/stars/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/stargazers)
-[![Forks](https://img.shields.io/github/forks/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/forks)
-[![Watchers](https://img.shields.io/github/watchers/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/watchers)
-[![Open Issues](https://img.shields.io/github/issues/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&color=3B82F6)](https://github.com/gray-pigeons/workbuddy-auto-signin/issues)
-[![CI](https://img.shields.io/github/actions/workflow/status/gray-pigeons/workbuddy-auto-signin/tests.yml?style=flat&logo=github&logoColor=white&label=CI&color=10B981)](https://github.com/gray-pigeons/workbuddy-auto-signin/actions/workflows/tests.yml)
-[![Release](https://img.shields.io/github/v/release/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&label=Release&color=8B5CF6)](https://github.com/gray-pigeons/workbuddy-auto-signin/releases)
-
-</div>

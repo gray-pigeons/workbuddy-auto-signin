@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 *.pyo
 
+# 临时文件与中间产物
+.temp/
+
 # WorkBuddy local workspace data (contains credentials / memory / automation config)
 .workbuddy/
 signin.log

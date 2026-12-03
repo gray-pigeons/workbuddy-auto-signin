@@ -137,8 +137,24 @@ class AuthTests(unittest.TestCase):
             post.assert_not_called()
         log = Path(os.environ["WORKBUDDY_SIGNIN_LOG"]).read_text(encoding="utf-8")
         self.assertEqual(log.count('"result": "AUTH_ERROR"'), 3)
+        for line in log.splitlines():
+            out = json.loads(line.split("] ", 1)[1])
+            self.assertEqual(out["reason"], "UNSUPPORTED_ENVELOPE")
+            self.assertIn("更新到最新版", out["update_hint"])
+            self.assertIn("https://github.com/88lin/workbuddy-auto-signin\n", out["update_hint"])
+            self.assertIn("https://github.com/88lin/workbuddy-auto-signin/issues", out["update_hint"])
         self.assertNotIn("envelope", log)
         self.assertEqual(self.auth_file.read_bytes(), before)
+
+    def test_status_output_only_suggests_updating_on_failure(self):
+        for reply, code in (((200, {"code": 0, "data": {"active": True}}), 0),
+                            ((404, {"msg": "endpoint not found"}), 1)):
+            stdout = io.StringIO()
+            with self.subTest(reply=reply), patch("sys.stdout", stdout), \
+                    patch.object(signin, "post", return_value=reply):
+                self.assertEqual(signin.main(["status", "--account", "current"]), code)
+                out = json.loads(stdout.getvalue())
+                self.assertEqual("update_hint" in out, code != 0)
 
     def test_output_redacts_token_even_in_nested_errors(self):
         signin.resolve_session(session())
@@ -156,6 +172,70 @@ class AuthTests(unittest.TestCase):
             self.assertEqual((code, out["result"], quiet), (1, result, False))
             self.assertEqual(post.call_count, 1)
             growth.assert_not_called()
+
+    def test_failed_checkin_status_does_not_send_a_claim(self):
+        body = {"code": 123, "msg": "not available", "data": {"today_checked_in": False}}
+        for action in ("auto", "status", "all"):
+            with self.subTest(action=action), patch.object(
+                signin, "post", return_value=(200, body)
+            ) as post:
+                if action == "auto":
+                    code, _ = signin.run_auto({}, "https://test.invalid")
+                else:
+                    code, _, _, _ = signin._dispatch(action, {}, "https://test.invalid")
+                self.assertEqual(code, 1)
+                self.assertEqual(post.call_count, 1)
+
+    def test_missing_checkin_status_does_not_send_an_automatic_claim(self):
+        with patch.object(signin, "post", return_value=(200, {"code": 0, "data": {}})) as post:
+            code, out = signin.run_auto({}, "https://test.invalid")
+        self.assertEqual((code, out["result"]), (1, "UNKNOWN"))
+        self.assertEqual(post.call_count, 1)
+
+    def test_checkin_claim_classifies_business_failure_and_already_signed(self):
+        status = 200, {"code": 0, "data": {"active": True, "today_checked_in": False}}
+        cases = (
+            ((200, {"code": 123, "data": {"credit": 25}}), False),
+            ((500, {"code": 0, "data": {"credit": 25}}), False),
+            ((500, None), False),
+            ((200, None), True),
+            ((200, {"code": 10001, "msg": "今日已签到"}), True),
+            ((400, {"code": 10001, "msg": "今天已签到，请勿重复签到"}), True),
+            ((400, {"code": 10001}), False),
+            ((200, {"code": 10001, "msg": "企业账号不支持该操作"}), False),
+            ((400, {"code": 10001, "msg": "企业账号不支持该操作"}), False),
+            ((200, {"code": 10001, "msg": "今日尚未完成签到"}), False),
+            ((200, {"raw": "<html>gateway error</html>"}), False),
+        )
+        for reply, already in cases:
+            def fake_post(url, *args, **kwargs):
+                return reply if url.endswith("/daily-checkin") else status
+
+            with self.subTest(reply=reply), patch.object(signin, "post", side_effect=fake_post):
+                auto_code, out = signin.run_auto({}, "https://test.invalid")
+                claim_code, _, _, _ = signin._dispatch("claim", {}, "https://test.invalid")
+                self.assertEqual((auto_code, claim_code), (0, 0) if already else (1, 1))
+                if already:
+                    self.assertEqual(out["result"], "ALREADY")
+                else:
+                    self.assertNotIn("credit", out)
+
+    def test_enterprise_rejection_is_logged_by_the_polling_command(self):
+        status = 200, {"code": 0, "data": {"active": True, "today_checked_in": False}}
+        refused = 200, {"code": 10001, "msg": "企业账号不支持该操作"}
+        idle_growth = 0, {"result": "GROWTH", "report": "空跑", "idle": True}
+        with (
+            patch.object(signin, "post", side_effect=[status, refused]),
+            patch.object(signin, "run_growth", return_value=idle_growth),
+        ):
+            self.assertEqual(signin._run("silent-poll"), 1)
+
+        log = Path(os.environ["WORKBUDDY_SIGNIN_LOG"]).read_text(encoding="utf-8")
+        _, _, payload = log.partition("] ")
+        out = json.loads(payload)
+        self.assertEqual(out["result"], "ERROR")
+        self.assertTrue(out["needs_attention"])
+        self.assertIn("企业账号不支持该操作", out["report"])
 
     def test_successful_signin_is_preserved_if_growth_auth_fails(self):
         with patch.object(signin, "run_auto", return_value=(0, {"result": "CLAIMED", "report": "claimed"})), \

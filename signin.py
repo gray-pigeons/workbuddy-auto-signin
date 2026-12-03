@@ -68,7 +68,27 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime
 
 DEFAULT_ENDPOINT = "https://copilot.tencent.com"
+MINIPROGRAM_HEADERS = {"X-Client-Platform": "miniprogram"}
+GROWTH_REPORT_FIELDS = ("remaining_credits", "pending_activities")
+DEFAULT_CAMPAIGN_CODES = ("campaign_reporter_2026",)
+CAMPAIGN_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 AUTH_BASENAME = os.path.join("CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop.info")
+# WorkBuddy AI 版（Windows 实测 5.9.4）：凭据 JSON 结构与国内版相同，但文件名带 -ai 后缀、
+# 不写 auth.endpoint，只用 auth.domain = "www.workbuddy.ai" 标明后端；客户端装在
+# WorkBuddyAI\WorkBuddyAI.exe，卸载项名为 "WorkBuddy AI <版本>"。加密信封要由写出它的那个
+# 客户端解密（两版客户端各自持有密钥），因此运行时查找也按版本区分。
+AI_AUTH_BASENAME = os.path.join("CodeBuddyExtension", "Data", "Public", "auth", "workbuddy-desktop-ai.info")
+AI_DOMAIN = "www.workbuddy.ai"
+AI_ENDPOINT = "https://www.workbuddy.ai"
+EDITION_CN = "cn"
+EDITION_AI = "ai"
+RUNTIME_LAYOUTS = {
+    # 版本 -> (安装目录名, 可执行文件名, 卸载项 DisplayName 正则)
+    EDITION_CN: ("WorkBuddy", "WorkBuddy.exe",
+                 r"WorkBuddy(?:\s+\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)?"),
+    EDITION_AI: ("WorkBuddyAI", "WorkBuddyAI.exe",
+                 r"WorkBuddy\s*AI(?:\s+\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)?"),
+}
 # Linux 没有桌面端，入口是 CodeBuddy CLI；它写出的凭据文件名不同、放在 XDG 数据目录
 # （issue #4 实测：~/.local/share/CodeBuddyExtension/Data/Public/auth/Tencent-Cloud.coding-copilot.info，
 #  JSON 结构与桌面端一致，签到/成长中心接口全部照常工作）
@@ -272,6 +292,31 @@ def _valid_token(token):
             and re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token) is not None)
 
 
+def _session_edition(session):
+    """凭据属于哪一版客户端。只看 auth.domain 与显式 endpoint 的主机名，不解密、不联网。"""
+    auth = session.get("auth") if isinstance(session, dict) else None
+    if not isinstance(auth, dict):
+        return EDITION_CN
+    domain = auth.get("domain")
+    if isinstance(domain, str) and domain.casefold() == AI_DOMAIN:
+        return EDITION_AI
+    endpoint = auth.get("endpoint")
+    if isinstance(endpoint, str) and endpoint:
+        try:
+            if (urllib.parse.urlsplit(endpoint).hostname or "").casefold() == AI_DOMAIN:
+                return EDITION_AI
+        except ValueError:
+            pass
+    return EDITION_CN
+
+
+def session_endpoint(session):
+    """会话实际使用的服务地址：显式 endpoint 优先；缺省时按客户端版本取默认值。"""
+    auth = session.get("auth") or {}
+    default = AI_ENDPOINT if _session_edition(session) == EDITION_AI else DEFAULT_ENDPOINT
+    return (auth.get("endpoint") or default).rstrip("/")
+
+
 def _validate_session(session):
     if not isinstance(session, dict):
         raise AuthError("INVALID_FORMAT")
@@ -291,7 +336,7 @@ def _validate_session(session):
                 raise AuthError("INVALID_FORMAT")
     endpoint = session["auth"].get("endpoint")
     if endpoint in (None, ""):
-        endpoint = DEFAULT_ENDPOINT
+        endpoint = AI_ENDPOINT if _session_edition(session) == EDITION_AI else DEFAULT_ENDPOINT
     if not isinstance(endpoint, str) or re.search(r"[\s\x00-\x1f\x7f]", endpoint):
         raise AuthError("INVALID_FORMAT")
     try:
@@ -365,7 +410,7 @@ def _registry_text(registry, key, field):
         return None
 
 
-def _registry_runtime_path(value, icon=False):
+def _registry_runtime_path(value, icon=False, exe="WorkBuddy.exe"):
     """Parse a directory or DisplayIcon; never interpret an uninstall command."""
     if not isinstance(value, str) or re.search(r"[\x00-\x1f\x7f]", value):
         return None
@@ -384,14 +429,14 @@ def _registry_runtime_path(value, icon=False):
     if not ntpath.splitdrive(value)[0] or not ntpath.isabs(value):
         return None
     if not icon:
-        value = ntpath.join(value, "WorkBuddy.exe")
+        value = ntpath.join(value, exe)
     value = ntpath.normpath(value)
-    if ntpath.basename(value).casefold() != "workbuddy.exe":
+    if ntpath.basename(value).casefold() != exe.casefold():
         return None
     return value
 
 
-def _windows_registry_runtimes():
+def _windows_registry_runtimes(edition=EDITION_CN):
     """Yield existing clients from user/machine uninstall entries, lazily.
 
     Keep the import and all platform-specific constants inside this Windows-only
@@ -403,6 +448,7 @@ def _windows_registry_runtimes():
         import winreg
     except ImportError:
         return
+    _, exe, display_name = RUNTIME_LAYOUTS[edition]
     subkey = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
     seen = set()
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
@@ -415,14 +461,13 @@ def _windows_registry_runtimes():
                             with winreg.OpenKey(root, winreg.EnumKey(root, index),
                                                 0, winreg.KEY_READ | view) as entry:
                                 name = _registry_text(winreg, entry, "DisplayName")
-                                if not name or not re.fullmatch(
-                                        r"WorkBuddy(?:\s+\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)?",
-                                        name.strip(), re.IGNORECASE):
+                                if not name or not re.fullmatch(display_name, name.strip(), re.IGNORECASE):
                                     continue
                                 # A stale InstallLocation must not mask a valid DisplayIcon.
                                 for field in ("InstallLocation", "DisplayIcon"):
                                     path = _registry_runtime_path(
-                                        _registry_text(winreg, entry, field), icon=field == "DisplayIcon")
+                                        _registry_text(winreg, entry, field), icon=field == "DisplayIcon",
+                                        exe=exe)
                                     if path and ntpath.normcase(path) not in seen:
                                         seen.add(ntpath.normcase(path))
                                         if os.path.isfile(path):
@@ -434,7 +479,82 @@ def _windows_registry_runtimes():
                 continue
 
 
-def find_workbuddy_runtime():
+def _parse_semver(text):
+    if not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,8}){1,3}", text):
+        return None
+    return tuple(int(part) for part in text.split("."))
+
+
+def _read_version_dir_executable(versions_dir, version, exe_name):
+    candidate = os.path.join(versions_dir, version, exe_name)
+    if (os.path.isfile(candidate) and (os.name == "nt" or os.access(candidate, os.X_OK))
+            and os.path.normcase(os.path.realpath(candidate)) == os.path.normcase(candidate)):
+        return candidate
+    return None
+
+
+def _resolve_versioned_runtime(exe_path):
+    """Find the Windows client binary in the active version directory."""
+    root = os.path.realpath(os.path.dirname(exe_path))
+    versions_dir = os.path.join(root, "versions")
+    if not os.path.isdir(versions_dir):
+        return exe_path
+    stem, ext = os.path.splitext(os.path.basename(exe_path))
+    exe_name = stem + "-app" + ext
+    try:
+        with open(os.path.join(root, "activation.record"), "r", encoding="utf-8") as f:
+            lines = f.read(4096).splitlines()
+        if len(lines) >= 4 and lines[0] == "WB-ACTIVATION-1" and _parse_semver(lines[3]):
+            found = _read_version_dir_executable(versions_dir, lines[3], exe_name)
+            if found:
+                return found
+    except (OSError, UnicodeError):
+        pass
+
+    try:
+        versions = [(number, name) for name in os.listdir(versions_dir)
+                    if (number := _parse_semver(name))]
+    except OSError:
+        return exe_path
+    for _, name in sorted(versions, reverse=True):
+        found = _read_version_dir_executable(versions_dir, name, exe_name)
+        if found:
+            return found
+    return exe_path
+
+
+def _runtime_version_info(runtime_path):
+    ver_dir = os.path.dirname(runtime_path)
+    is_versioned = os.path.basename(os.path.dirname(ver_dir)).casefold() == "versions"
+    version = os.path.basename(ver_dir)
+    return is_versioned, version if is_versioned and _parse_semver(version) else None
+
+
+def _parse_helper_reply(raw_bytes):
+    """Parse JSON helper reply from stdout, tolerating launcher prefix log lines."""
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeError:
+        raise AuthError("HELPER_PROTOCOL") from None
+    for line in reversed(text.splitlines()):
+        stripped = line.strip()
+        if not stripped.startswith("{"):
+            continue
+        try:
+            obj = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and type(obj.get("version")) is int and obj["version"] == 1:
+            return obj
+    raise AuthError("HELPER_PROTOCOL")
+
+
+def find_workbuddy_runtime(edition=EDITION_CN):
+    """找与凭据同版本的客户端运行时。WORKBUDDY_EXE 显式指定时始终优先。
+
+    国内版与 AI 版互不回退：另一版客户端解不开这份信封（只会得到 KEY_MISMATCH），
+    找不到时如实报告 RUNTIME_NOT_FOUND 更容易排查。macOS 暂只支持国内版的 WorkBuddy.app。
+    """
     override = os.environ.get("WORKBUDDY_EXE")
     if override:
         path = os.path.abspath(os.path.expanduser(override))
@@ -444,22 +564,24 @@ def find_workbuddy_runtime():
     home = os.path.expanduser("~")
     candidates = []
     if sys.platform == "win32":
+        folder, exe, _ = RUNTIME_LAYOUTS[edition]
         local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
-        candidates.append(os.path.join(local, "Programs", "WorkBuddy", "WorkBuddy.exe"))
+        candidates.append(os.path.join(local, "Programs", folder, exe))
         for name in ("ProgramFiles", "ProgramFiles(x86)"):
             if os.environ.get(name):
-                candidates.append(os.path.join(os.environ[name], "WorkBuddy", "WorkBuddy.exe"))
-    elif sys.platform == "darwin":
+                candidates.append(os.path.join(os.environ[name], folder, exe))
+    elif sys.platform == "darwin" and edition == EDITION_CN:
         candidates = [_mac_runtime(os.path.join(root, "WorkBuddy.app"))
                       for root in ("/Applications", os.path.join(home, "Applications"))]
     for path in candidates:
         if path and os.path.isfile(path) and (os.name == "nt" or os.access(path, os.X_OK)):
-            return os.path.abspath(path)
+            runtime = os.path.abspath(path)
+            return _resolve_versioned_runtime(runtime) if sys.platform == "win32" else runtime
     if sys.platform == "win32":
-        with closing(_windows_registry_runtimes()) as entries:
+        with closing(_windows_registry_runtimes(edition)) as entries:
             registered = next(entries, None)
         if registered:
-            return registered
+            return _resolve_versioned_runtime(registered)
     raise AuthError("RUNTIME_NOT_FOUND")
 
 
@@ -519,12 +641,7 @@ def _run_auth_helper(exe, request):
             raise AuthError("HELPER_TIMEOUT")
         if failed.is_set():
             raise AuthError("HELPER_PROTOCOL")
-        try:
-            reply = json.loads(output.get("stdout", b"").decode("utf-8"))
-        except (ValueError, UnicodeError):
-            raise AuthError("HELPER_PROTOCOL") from None
-        if not isinstance(reply, dict) or type(reply.get("version")) is not int or reply["version"] != 1:
-            raise AuthError("HELPER_PROTOCOL")
+        reply = _parse_helper_reply(output.get("stdout", b""))
         if reply.get("ok") is False and process.returncode == 1:
             reason = reply.get("reason")
             raise AuthError(reason if isinstance(reason, str) and reason in AUTH_REASONS else "HELPER_PROTOCOL")
@@ -554,7 +671,8 @@ def resolve_session(session):
     _validate_session(session)
     token = session["auth"]["accessToken"]
     if _token_format(token) != "plaintext":
-        token = _run_auth_helper(find_workbuddy_runtime(), {"operation": "decrypt", "value": token})["accessToken"]
+        token = _run_auth_helper(find_workbuddy_runtime(_session_edition(session)),
+                                 {"operation": "decrypt", "value": token})["accessToken"]
     _sensitive_values.add(token)
     return dict(session, auth=dict(session["auth"], accessToken=token))
 
@@ -565,10 +683,14 @@ def run_doctor(session):
     out = {"result": "AUTH_READY", "credential_format": kind, "needs_attention": False,
            "report": "本地凭据格式有效；未验证服务端登录状态", "online_checked": False}
     if kind == "sym-v1":
-        runtime = find_workbuddy_runtime()
+        runtime = find_workbuddy_runtime(_session_edition(session))
         probe = _run_auth_helper(runtime, {"operation": "probe"})
+        is_versioned, client_version = _runtime_version_info(runtime)
         out.update(runtime=runtime, electron_version=probe["electron"],
+                   versioned_runtime=is_versioned,
                    report="已识别加密凭据，运行时具备解密能力；未提取密钥、未验证解密或服务端登录状态")
+        if client_version:
+            out["client_version"] = client_version
     return out
 
 
@@ -672,6 +794,7 @@ def find_auth_file():
     xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
     candidates = [
         os.path.join(local, AUTH_BASENAME),                                  # Windows 桌面端
+        os.path.join(local, AI_AUTH_BASENAME),                               # Windows 桌面端（AI 版）
         os.path.join(home, "Library", "Application Support", AUTH_BASENAME),  # macOS 桌面端
         os.path.join(xdg_data, CLI_AUTH_BASENAME),                           # Linux CodeBuddy CLI
         os.path.join(home, ".config", AUTH_BASENAME),                        # Linux（旧猜测，保留）
@@ -1063,7 +1186,7 @@ def bind_account(name, source=None, force=False):
         raise AccountsError("ERROR", "凭据文件不是合法 JSON：%s" % path) from None
 
     uid = session["account"]["uid"]
-    endpoint = ((session.get("auth") or {}).get("endpoint") or DEFAULT_ENDPOINT).rstrip("/")
+    endpoint = session_endpoint(session)
     credential = _credential_filename(name)
     target = os.path.join(accounts_dir(), credential)
     target_key = os.path.normcase(os.path.abspath(target))
@@ -1556,6 +1679,10 @@ def _api_success(code, body):
         business_code is None or (type(business_code) is int and business_code == 0))
 
 
+def _api_json_success(code, body):
+    return isinstance(body, dict) and "raw" not in body and _api_success(code, body)
+
+
 def _makeup_candidates(streak_body, heatmap_body):
     """从日历选断登日期；makeup_dates 是已补登历史，不能作为待办清单。
 
@@ -1722,6 +1849,49 @@ def _dumps(out):
         return repr(out)
 
 
+def _redact(text):
+    for value in sorted(_sensitive_values, key=len, reverse=True):
+        text = text.replace(value, "[REDACTED]")
+        escaped = json.dumps(value, ensure_ascii=False)[1:-1]
+        if escaped != value:
+            text = text.replace(escaped, "[REDACTED]")
+    return text
+
+
+def _serverchan_notify(report):
+    key = (os.environ.get("WORKBUDDY_SERVERCHAN_SENDKEY") or "").strip()
+    if key:
+        _sensitive_values.add(key)
+    if not key or not isinstance(report, str) or not report.strip():
+        return None
+    try:
+        if len(key) > 512 or re.search(r"[\s\x00-\x1f\x7f]", key):
+            return "Server酱 SendKey 格式无效，请检查配置"
+        encoded_key = urllib.parse.quote(key, safe="")
+        if key.startswith("sctp"):
+            match = re.fullmatch(r"sctp([0-9]{1,63})t.+", key)
+            if not match:
+                return "Server酱 SendKey 格式无效，请检查配置"
+            url = "https://%s.push.ft07.com/send/%s.send" % (match.group(1), encoded_key)
+        elif key.startswith("SCT") and len(key) > 3:
+            url = "https://sctapi.ftqq.com/%s.send" % encoded_key
+        else:
+            return "Server酱 SendKey 格式无效，请检查配置"
+        request = urllib.request.Request(
+            url, method="POST",
+            data=_dumps({"title": "WorkBuddy 每日签到", "desp": _redact(report)}).encode("utf-8"),
+            headers={"Content-Type": "application/json;charset=utf-8"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            body = json.loads(response.read(8192).decode("utf-8"))
+            code = body.get("code") if isinstance(body, dict) else None
+            if 200 <= response.status < 300 and type(code) is int and code == 0:
+                return None
+    except Exception:
+        pass  # 第三方错误可能带 SendKey，只返回固定提示。
+    return "Server酱推送失败，请检查网络、额度及 SendKey 配置"
+
+
 def emit(out, action):
     """silent 类模式写日志文件，其余模式打印到 stdout；本函数保证不抛异常。
 
@@ -1738,11 +1908,21 @@ def emit(out, action):
         out.setdefault("needs_attention", out.get("result") in (
             "ERROR", "UNKNOWN", "NETWORK", "TIMEOUT", "NO_AUTH", "NO_SESSION",
             "AUTH_ERROR", "AUTH_REJECTED", "FORBIDDEN"))
+        if out["needs_attention"]:
+            out["update_hint"] = (
+                "如果 WorkBuddy 更新后开始报错，或按报错提示处理后仍失败，"
+                "请先将 workbuddy-auto-signin 更新到最新版再试。"
+                "项目仓库 https://github.com/88lin/workbuddy-auto-signin\n"
+                "如果已是最新版且问题仍可复现，请提交 Issue，附上 WorkBuddy 版本、脚本版本或提交号，"
+                "以及脱敏后的报错日志。问题反馈 https://github.com/88lin/workbuddy-auto-signin/issues"
+            )
     if _config_warning and isinstance(out, dict):
         out = dict(out, config_warning=_config_warning)
-    payload = _dumps(out)
-    for value in _sensitive_values:
-        payload = payload.replace(value, "[REDACTED]")
+    if isinstance(out, dict) and action in ("auto", "silent"):
+        warning = _serverchan_notify(out.get("report"))
+        if warning:
+            out["notification_warning"] = warning
+    payload = _redact(_dumps(out))
     is_error = isinstance(out, dict) and out.get("result") == "ERROR"
     if not str(action).startswith("silent"):
         try:
@@ -1764,15 +1944,17 @@ def emit(out, action):
             continue
 
 
-def _is_already_checked_in(cbody):
-    """领取接口返回是否表示"今日已签"（兼容 null 与 400+code10001）。"""
-    if cbody is None:
-        return True
-    if isinstance(cbody, dict):
-        msg = cbody.get("msg") or ""
-        if cbody.get("code") == 10001 or "已签" in msg:
-            return True
-    return False
+def _is_already_checked_in(code, body):
+    """领取接口返回是否表示"今日已签"（兼容 2xx + null 与明确的已签到提示）。"""
+    if body is None:
+        return 200 <= code < 300
+    if not (200 <= code < 300 or code == 400) or not isinstance(body, dict):
+        return False
+    msg = body.get("msg")
+    return isinstance(msg, str) and re.match(
+        r"^(?:您|你)?(?:今日|今天)?(?:已经|已)(?:签到(?:过)?|签过|打卡(?:过)?)(?:了)?(?:$|[。！!，,；;\s])",
+        msg.strip(),
+    ) is not None
 
 
 def _already_report(status, via=None):
@@ -1802,8 +1984,85 @@ def _already_report(status, via=None):
     }
 
 
+def _task_progress_done(task):
+    """任务进度已达目标时视为可领奖，兜底状态字段延迟翻转。"""
+    prog = task.get("progress") if isinstance(task, dict) else None
+    if not isinstance(prog, dict):
+        return False
+    target = as_int(prog.get("target"), 0)
+    current = as_int(prog.get("current"), 0)
+    return target > 0 and current >= target
+
+
+def _safe_route_token(value):
+    return isinstance(value, str) and CAMPAIGN_CODE_RE.fullmatch(value) is not None
+
+
+def _format_credit_balance(raw_total):
+    try:
+        val = float(raw_total)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(val) or val < 0:
+        return None
+    if abs(val - round(val)) < 1e-6:
+        return int(round(val))
+    return round(val, 2)
+
+
+def _discover_campaign_codes(headers, endpoint):
+    """汇总当前需查询的活动码，仅从配置与官方横幅获取。"""
+    codes = []
+    seen = set()
+
+    def add(code):
+        if _safe_route_token(code) and code not in seen:
+            seen.add(code)
+            codes.append(code)
+
+    raw_env = os.environ.get("WORKBUDDY_CAMPAIGN_CODES") or ""
+    for item in re.split(r"[,\s]+", raw_env.strip()):
+        if item:
+            add(item)
+
+    if _budget_left() > 0:
+        try:
+            bcode, bbody = get(endpoint + "/v2/activity/workbuddy/banner", headers)
+            if 200 <= bcode < 300 and _api_success(bcode, bbody):
+                data = bbody.get("data") if isinstance(bbody, dict) else None
+                if isinstance(data, dict):
+                    add(data.get("activity_id"))
+                    action = data.get("action")
+                    if isinstance(action, dict):
+                        for key in ("url", "fallback_url"):
+                            link = action.get(key)
+                            if isinstance(link, str) and "activity_code=" in link:
+                                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)
+                                for val in qs.get("activity_code", ()):
+                                    add(val)
+        except Exception:
+            pass
+
+    for code in DEFAULT_CAMPAIGN_CODES:
+        add(code)
+    return codes
+
+
+def _fetch_remaining_credits(headers, endpoint):
+    """只读查询账号剩余积分总额；不支持或超时时静默返回 None。"""
+    if _budget_left() <= 0:
+        return None
+    try:
+        code, body = post(endpoint + "/billing/meter/get-user-resource-summary", headers, {})
+        if 200 <= code < 300 and _api_success(code, body):
+            return _format_credit_balance(dig(body, "TotalCredits"))
+    except Exception:
+        pass
+    return None
+
+
 def run_growth(headers, endpoint):
-    """成长中心自动化：领旅行礼物→领任务→补登→连登兑换→开盲盒→能量开 Buddy→派出→汇报。
+    """成长中心自动化：领旅行礼物→多端任务→等级任务→礼包补偿→活动领奖→补登→连登兑换→开盲盒→能量开 Buddy→派出→汇报。
 
     各子步骤单独 try，一段失败不影响其余领取；认证或权限拒绝时结束本轮。
     """
@@ -1813,6 +2072,7 @@ def run_growth(headers, endpoint):
     failures = 0        # 全部失败项，仅用于汇报
     hard_failures = 0   # 其中"需要关注"的那些，只有它们影响退出码
     successes = 0
+    pending_activities = []
 
     def _check_auth(code):
         """已知业务 403 由调用方先处理，其余认证/权限拒绝结束本轮。"""
@@ -1906,42 +2166,54 @@ def run_growth(headers, endpoint):
         failures += 1
         hard_failures += 1
 
-    # --- 2. 任务领奖（放在抽奖前：任务送的抽奖机会/能量，后面马上能用上）---
-    if _budget_left() <= 0:
-        parts.append("时间预算耗尽，任务领奖跳过")
-    else:
+    # --- 2. 多端任务领奖（桌面 + 小程序通道，按 task_code 去重；不伪造任何事件）---
+    attempted_accepts = set()
+    attempted_claims = set()
+    pending_task_hints = {}
+    task_channels = (
+        ("桌面", headers, False),
+        ("小程序", dict(headers, **MINIPROGRAM_HEADERS), True),
+    )
+    for ch_label, ch_headers, is_optional in task_channels:
+        if _budget_left() <= 0:
+            if not is_optional:
+                parts.append("时间预算耗尽，任务领奖跳过")
+            break
         try:
-            tcode, tbody = get(base + "/tasks", headers)
+            tcode, tbody = get(base + "/tasks", ch_headers)
+            if is_optional and tcode in (400, 403, 404):
+                continue
             if _check_auth(tcode):
-                return 1, _auth_failure(tcode)
-            if not _note_http(tcode, tbody, "查任务列表"):
-                tasks = dig(tbody, "tasks") or []
-                # 真实契约（2026-09 从桌面端成长中心 H5 的 growthSpace chunk 读出）：
-                #   accept_status: not_accepted | accepted | in_progress | completed | claimed
-                #   接单 POST /tasks/accept  body {"task_codes": [code, ...]}   ← 复数数组
-                #        （旧的单数 {"task_code": x} 在新服务端一律 400 invalid request）
-                #   领奖 POST /tasks/{task_code}/claim   ← 路径带 code、body 空
-                #        （旧版拿 /tasks/accept 当领奖用，同样 400）
-                titles = {t.get("task_code"): t.get("title", t.get("task_code")) for t in tasks}
-                pending = [t.get("task_code") for t in tasks
-                           if t.get("task_code") and not t.get("locked")
-                           and t.get("accept_status") == "not_accepted"]
+                return _stop_for_auth(tcode) if parts else (1, _auth_failure(tcode))
+            if not _note_http(tcode, tbody, "查%s任务列表" % (ch_label if is_optional else ""),
+                              required=200 <= tcode < 300):
+                tasks = [t for t in (dig(tbody, "tasks") or [])
+                         if isinstance(t, dict) and _safe_route_token(t.get("task_code"))]
+                titles = {t["task_code"]: t.get("title", t["task_code"]) for t in tasks}
+                pending = list(dict.fromkeys(
+                    t["task_code"] for t in tasks
+                    if t["task_code"] not in attempted_accepts and not t.get("locked")
+                    and t.get("accept_status") == "not_accepted"
+                ))
+                permission_denied = False
                 for i in range(0, len(pending), 20):   # 分批，别把 body 撑大
                     if _budget_left() <= 0:
                         parts.append("时间预算耗尽，剩余任务下次再接单")
                         break
                     batch = pending[i:i + 20]
-                    acode, abody = post(base + "/tasks/accept", headers,
+                    attempted_accepts.update(batch)
+                    acode, abody = post(base + "/tasks/accept", ch_headers,
                                         {"task_codes": batch})
+                    if is_optional and acode == 403:
+                        permission_denied = True
+                        break
                     if _check_auth(acode):
-                        return 1, _auth_failure(acode)
-                    # 逐条读 results：接单失败必须报出来（常见
-                    # "prerequisite not met: first_buddy (no buddy instance found)"），
-                    # 静默吞掉的话接口坏了也没人知道——轮询空跑是不写日志的。
-                    results = dig(abody, "results")
+                        return _stop_for_auth(acode) if parts else (1, _auth_failure(acode))
+                    accepted = _api_json_success(acode, abody)
+                    results = dig(abody, "results") if accepted else None
                     if not isinstance(results, list):
                         results = [{"task_code": c,
-                                    "status": "ok" if 200 <= acode < 300 else "error",
+                                    "status": "ok" if accepted else "error",
                                     "message": dig(abody, "msg")} for c in batch]
                     for r in results:
                         title = titles.get(r.get("task_code"), r.get("task_code"))
@@ -1953,27 +2225,42 @@ def run_growth(headers, endpoint):
                         else:
                             parts.append("领取任务「%s」（进度开始计）" % title)
                             successes += 1
+                if permission_denied:
+                    continue
                 for t in tasks:
                     if _budget_left() <= 0:
                         parts.append("时间预算耗尽，剩余任务奖下次再领")
                         break
-                    if t.get("locked") or t.get("accept_status") != "completed":
-                        continue   # 只有 completed 才发奖，且走独立路径
-                    code = t.get("task_code")
+                    code = t["task_code"]
+                    if code in attempted_claims or t.get("locked") or t.get("accept_status") == "claimed" or t.get("claimed"):
+                        continue
+                    if t.get("accept_status") != "completed" and not _task_progress_done(t):
+                        if t.get("valid_end") and len(pending_task_hints) < 10:
+                            pending_task_hints.setdefault(code, {
+                                "source": ch_label,
+                                "task_code": code,
+                                "title": titles.get(code, code),
+                                "valid_end": t.get("valid_end"),
+                                "reward_credit": as_int(t.get("reward_credit"), 0),
+                            })
+                        continue
+                    attempted_claims.add(code)
+                    pending_task_hints.pop(code, None)
                     title = titles.get(code, code)
                     try:
-                        ccode, cbody = post(base + "/tasks/%s/claim" % code, headers, {})
+                        ccode, cbody = post(base + "/tasks/%s/claim" % code, ch_headers, {})
+                        if is_optional and ccode == 403:
+                            break
                         if _check_auth(ccode):
-                            return 1, _auth_failure(ccode)
-                        if 200 <= ccode < 300 and not dig(cbody, "already_claimed"):
-                            # 优先用服务端实发数值；列表里的 reward_credit 只是活动配置，
-                            # 改版时会和实发对不上，挖不到才回落到列表值。
+                            return _stop_for_auth(ccode) if parts else (1, _auth_failure(ccode))
+                        claimed = _api_json_success(ccode, cbody)
+                        if claimed and not dig(cbody, "already_claimed"):
                             rc = _first_int(cbody, "credit", t.get("reward_credit"))
                             re_ = _first_int(cbody, "energy", t.get("reward_energy"))
                             credits_gained += rc
                             parts.append("领任务奖「%s」+credit%s+energy%s" % (title, rc, re_))
                             successes += 1
-                        elif 200 <= ccode < 300:
+                        elif claimed:
                             parts.append("任务奖「%s」已领过" % title)
                         else:
                             parts.append("领任务奖「%s」失败：%s" % (
@@ -1986,9 +2273,136 @@ def run_growth(headers, endpoint):
                         failures += 1
                         hard_failures += 1
         except Exception as e:
-            parts.append("任务模块异常（%s: %s）" % (type(e).__name__, e))
-            failures += 1
-            hard_failures += 1
+            if not is_optional:
+                parts.append("任务模块异常（%s: %s）" % (type(e).__name__, e))
+                failures += 1
+                hard_failures += 1
+
+    pending_activities.extend(pending_task_hints.values())
+
+    # --- 2b. 等级任务领奖（仅读取并补领已完成未领的奖励，无 /v2 前缀；404/400 静默跳过）---
+    if _budget_left() > 0:
+        try:
+            lcode, lbody = get(endpoint + "/activity/growth/tasks", headers)
+            if lcode == 401:
+                return _stop_for_auth(lcode) if parts else (1, _auth_failure(lcode))
+            if 200 <= lcode < 300 and _api_success(lcode, lbody):
+                for t in (dig(lbody, "tasks") or []):
+                    if not isinstance(t, dict):
+                        continue
+                    tcode = t.get("code") or t.get("task_code")
+                    if not _safe_route_token(tcode):
+                        continue
+                    tstatus = str(t.get("status") or t.get("accept_status") or "").lower()
+                    if tstatus in ("claimed", "locked") or t.get("locked") or t.get("claimed"):
+                        continue
+                    if tstatus != "completed" and not _task_progress_done(t):
+                        continue
+                    if _budget_left() <= 0:
+                        break
+                    claim_url = "%s/activity/growth/tasks/%s/claim" % (endpoint, tcode)
+                    ccode, cbody = post(claim_url, headers, {})
+                    if ccode == 401:
+                        return _stop_for_auth(ccode) if parts else (1, _auth_failure(ccode))
+                    if _api_json_success(ccode, cbody) and not dig(cbody, "already_claimed"):
+                        got = _first_int(cbody, "credit", t.get("reward_credit"))
+                        credits_gained += got
+                        parts.append("领等级任务「%s」+%s 积分" % (t.get("title", tcode), fmt_credit(got)))
+                        successes += 1
+        except Exception:
+            pass
+
+    # --- 2c. 礼包与一次性补偿自动领取（/billing/meter/...，不重试写操作；404/企业号静默跳过）---
+    for blabel, status_path, claim_path in (
+        ("新手礼包", "/billing/meter/check-gift-claimed", "/billing/meter/claim-gift"),
+        ("补偿积分", "/billing/meter/compensation-status", "/billing/meter/claim-compensation"),
+    ):
+        if _budget_left() <= 0:
+            break
+        try:
+            bcode, bbody = post(endpoint + status_path, headers, {})
+            if bcode == 401:
+                return _stop_for_auth(bcode) if parts else (1, _auth_failure(bcode))
+            if not (200 <= bcode < 300 and _api_success(bcode, bbody)):
+                continue
+            if dig(bbody, "active") is True and dig(bbody, "claimed") in (False, 0):
+                credit_num = as_int(dig(bbody, "credit_num"), 0)
+                if credit_num > 0:
+                    ccode, cbody = post(endpoint + claim_path, headers, {})
+                    if ccode == 401:
+                        return _stop_for_auth(ccode) if parts else (1, _auth_failure(ccode))
+                    if _api_json_success(ccode, cbody):
+                        got = _first_int(cbody, "credit", credit_num)
+                        credits_gained += got
+                        parts.append("领%s +%s 积分" % (blabel, fmt_credit(got)))
+                        successes += 1
+                    elif ccode not in (400, 403, 404):
+                        parts.append("领%s失败：%s" % (blabel, dig(cbody, "msg") or "HTTP %s" % ccode))
+                        failures += 1
+                        hard_failures += _is_hard_failure(ccode)
+        except Exception:
+            pass
+
+    # --- 2d. 活动页任务领奖（仅领取已完成且未入账的任务，不伪造任何浏览或对话事件）---
+    if _budget_left() > 0:
+        mp_headers = dict(headers, **MINIPROGRAM_HEADERS)
+        for camp_code in _discover_campaign_codes(headers, endpoint):
+            if _budget_left() <= 0:
+                break
+            try:
+                qcode, qbody = get(
+                    "%s/portal/activity/tasks?activity_code=%s" % (
+                        endpoint, urllib.parse.quote(camp_code, safe="")),
+                    mp_headers,
+                )
+                if qcode == 401:
+                    return _stop_for_auth(qcode) if parts else (1, _auth_failure(qcode))
+                if not (200 <= qcode < 300 and _api_success(qcode, qbody)):
+                    continue
+                prog_rows = {
+                    p.get("task_code"): p
+                    for p in (dig(qbody, "progress") or [])
+                    if isinstance(p, dict) and p.get("task_code")
+                }
+                for t in (dig(qbody, "tasks") or []):
+                    if not isinstance(t, dict) or not t.get("enabled", 1):
+                        continue
+                    tcode = t.get("task_code")
+                    if not _safe_route_token(tcode):
+                        continue
+                    prow = prog_rows.get(tcode) or {}
+                    if prow.get("claimed_at"):
+                        continue
+                    target = as_int(t.get("target_count"), 0)
+                    cur = as_int(prow.get("progress"), 0)
+                    if prow.get("completed_at") or (target > 0 and cur >= target):
+                        if _budget_left() <= 0:
+                            break
+                        ccode, cbody = post(
+                            "%s/portal/activity/tasks/%s/claim?activity_code=%s" % (
+                                endpoint,
+                                urllib.parse.quote(tcode, safe=""),
+                                urllib.parse.quote(camp_code, safe=""),
+                            ),
+                            mp_headers,
+                            {},
+                        )
+                        if ccode == 401:
+                            return _stop_for_auth(ccode) if parts else (1, _auth_failure(ccode))
+                        if _api_json_success(ccode, cbody):
+                            got = _first_int(cbody, "credit", t.get("reward_credit"))
+                            credits_gained += got
+                            parts.append("领活动「%s」+%s 积分" % (t.get("title", tcode), fmt_credit(got)))
+                            successes += 1
+                    elif len(pending_activities) < 10:
+                        pending_activities.append({
+                            "source": camp_code,
+                            "task_code": tcode,
+                            "title": t.get("title", tcode),
+                            "reward_credit": as_int(t.get("reward_credit"), 0),
+                        })
+            except Exception:
+                pass
 
     # --- 3. 补登卡：断登自动补一张，保住连登 ---
     # 官方规则：补登卡上限 4 张、仅可补救当月断登。/streak 的 makeup_dates
@@ -2255,11 +2669,15 @@ def run_growth(headers, endpoint):
     except Exception:
         pass
 
+    remaining_credits = _fetch_remaining_credits(headers, endpoint)
+
     tail = []
     if energy is not None:
         tail.append("能量 %s" % energy)
     if streak_days is not None:
         tail.append("连签 %s 天" % streak_days)
+    if remaining_credits is not None:
+        tail.append("余额 %s 积分" % remaining_credits)
     if credits_gained:
         tail.append("本次 +共 %s 积分" % credits_gained)
 
@@ -2278,9 +2696,12 @@ def run_growth(headers, endpoint):
     # idle = 这一轮既没领到东西也没出错，纯空跑（Buddy 还在路上 / 今日名额已用完 /
     # 确实没有可领项）。轮询任务靠它决定要不要写日志。
     idle = (successes == 0 and failures == 0)
-    return result_code, {"result": "GROWTH", "report": report, "credits_gained": credits_gained,
-                         "energy": energy, "streak_days": streak_days, "idle": idle,
-                         **({"failures": failures} if failures else {})}
+    out = {"result": "GROWTH", "report": report, "credits_gained": credits_gained,
+           "energy": energy, "streak_days": streak_days, "idle": idle,
+           **({"remaining_credits": remaining_credits} if remaining_credits is not None else {}),
+           **({"pending_activities": pending_activities} if pending_activities else {}),
+           **({"failures": failures} if failures else {})}
+    return result_code, out
 
 
 def run_auto(headers, endpoint):
@@ -2300,10 +2721,11 @@ def run_auto(headers, endpoint):
         }
     if scode in (401, 403):
         return 1, _auth_failure(scode)
-    if not (200 <= scode < 300):
+    if not _api_success(scode, sbody):
+        detail = dig(sbody, "msg") or _http_label(scode)
         return 1, {
             "result": "ERROR",
-            "report": "签到接口返回异常（HTTP %s），请重新登录客户端或稍后重试" % scode,
+            "report": "签到状态查询失败（%s）" % detail,
             "http": scode,
             "status_body": sbody,
         }
@@ -2316,8 +2738,14 @@ def run_auto(headers, endpoint):
         report = "签到活动未开启" + ("（%s）" % activity_name if activity_name else "")
         return 0, {"result": "INACTIVE", "report": report, "active": False}
 
-    if dig(status, "today_checked_in") in (True, 1):
+    checked_in = dig(status, "today_checked_in")
+    if checked_in in (True, 1):
         return 0, _already_report(status)
+    if checked_in not in (False, 0):
+        return 1, {
+            "result": "UNKNOWN",
+            "report": "签到状态缺失或无法识别，跳过本轮领取",
+        }
 
     ccode, cbody = post(endpoint + "/v2/billing/meter/daily-checkin", headers, retry=True)
 
@@ -2332,15 +2760,15 @@ def run_auto(headers, endpoint):
     if ccode in (401, 403):
         return 1, _auth_failure(ccode)
 
-    if _is_already_checked_in(cbody):
+    if _is_already_checked_in(ccode, cbody):
         scode2, sbody2 = post(endpoint + "/v2/billing/meter/checkin-activity-status", headers, retry=True)
-        fresh = sbody2 if (200 <= scode2 < 300 and isinstance(sbody2, dict)) else status
+        fresh = sbody2 if isinstance(sbody2, dict) and _api_success(scode2, sbody2) else status
         return 0, _already_report(fresh, via="今日已签过（服务端判定已领取）")
 
     credit = dig(cbody, "credit")
-    if credit is not None:
+    if _api_success(ccode, cbody) and credit is not None:
         scode2, sbody2 = post(endpoint + "/v2/billing/meter/checkin-activity-status", headers, retry=True)
-        fresh = sbody2 if (200 <= scode2 < 300 and isinstance(sbody2, dict)) else status
+        fresh = sbody2 if isinstance(sbody2, dict) and _api_success(scode2, sbody2) else status
         streak_days = dig(fresh, "streak_days") or dig(status, "streak_days")
         total_credits = dig(fresh, "total_credits")
         is_streak_day = dig(fresh, "is_streak_day")
@@ -2411,6 +2839,7 @@ def run_daily(headers, endpoint):
                           "report": "成长中心异常（%s: %s）" % (type(e).__name__, e)}
     out["growth"] = gout.get("report")
     out["growth_result"] = gout.get("result")
+    out.update({key: gout[key] for key in GROWTH_REPORT_FIELDS if key in gout})
     # 统一积分口径：本次新领到的 = 签到实发（仅 CLAIMED）+ 成长中心实发。
     # ALREADY 里的 today_credit / total_credits 是历史值，绝不能算进"本次新增"，否则
     # 多账号汇总会把每天的历史积分重复累加。
@@ -2587,10 +3016,10 @@ def _dispatch(action, headers, endpoint):
             out = dict(_auth_failure(scode), step="status")
             steps.append(out)
             return 1, out, False, steps
-        out = {"step": "status", "http": scode, "body": sbody,
-               "needs_attention": not 200 <= scode < 300}
+        ok = _api_json_success(scode, sbody)
+        out = {"step": "status", "http": scode, "body": sbody, "needs_attention": not ok}
         steps.append(out)
-        if not 200 <= scode < 300:
+        if not ok:
             return 1, out, False, steps
 
     if action in ("claim", "all"):
@@ -2599,7 +3028,7 @@ def _dispatch(action, headers, endpoint):
             out = dict(_auth_failure(ccode), step="claim")
             steps.append(out)
             return 1, out, False, steps
-        success = 200 <= ccode < 300 or (ccode == 400 and _is_already_checked_in(cbody))
+        success = _is_already_checked_in(ccode, cbody) or _api_json_success(ccode, cbody)
         out = {"step": "claim", "http": ccode, "body": cbody, "needs_attention": not success}
         steps.append(out)
         return (0 if success else 1), out, False, steps
@@ -2648,7 +3077,7 @@ def _run_one_account(action, auth_file, label=None, entry=None):
     except AuthError as e:
         return 1, e.output(), False, []
 
-    endpoint = ((session.get("auth") or {}).get("endpoint") or DEFAULT_ENDPOINT).rstrip("/")
+    endpoint = session_endpoint(session)
     # 只有具名账号（绑定过的）才带 uid 提示：没绑账号时输出与原来保持一致。
     out_entry = {"uid_hint": _uid_hint(session["account"].get("uid"))} if label else {}
     code, out, quiet, steps = _dispatch(action, headers, endpoint)
@@ -2694,6 +3123,7 @@ def _run_rotation(action, contexts, warnings):
         credits += as_int(out.get("credits_gained"), 0)
         row = {"account": label or "客户端当前登录", "result": out.get("result"),
                "code": code, "report": out.get("report")}
+        row.update({key: out[key] for key in GROWTH_REPORT_FIELDS if key in out})
         if out.get("uid_hint"):
             row["uid"] = out["uid_hint"]
         # 通知系统需要从每个账号结果中提取积分/连签等字段

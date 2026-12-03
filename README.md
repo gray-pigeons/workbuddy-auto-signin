@@ -6,6 +6,8 @@
 
 **WorkBuddy、Qoder CN 与 TRAE SOLO CN 本地登录态签到脚本**
 
+[项目官网 · 安装指南](https://88lin.github.io/workbuddy-auto-signin/)
+
 [![版本](https://img.shields.io/github/v/release/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&label=%E7%89%88%E6%9C%AC&color=1F6FEB)](https://github.com/gray-pigeons/workbuddy-auto-signin/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-8B5CF6?style=flat&logo=opensourceinitiative&logoColor=white)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Win%20%7C%20macOS%20%7C%20Linux-F43F5E?style=flat&logo=windows&logoColor=white)]()
@@ -15,6 +17,8 @@
 </div>
 
 > 自包含的 Python 脚本，帮你领取 **WorkBuddy**（腾讯 AI 编程助手）和 **TRAE SOLO CN** 的签到奖励，以及 **Qoder CN** 的 Credits。每个平台只读取你自己机器上的登录态，零内置密钥，可安全分享。
+>
+> Qoder 每日领取可独立安装。Windows 支持 Qoder CN 与国际版，macOS 支持 Qoder CN。两版活动均面向试用期和个人付费订阅用户，Qoder CN 也支持有效会员卡用户。[活动规则与安装方法](#qoder-cn)
 >
 > Qoder CN 与 TRAE SOLO CN 都是可选的独立功能，Windows 下可各自安装独立计划任务，不影响 WorkBuddy；详见[可选：Qoder CN](#qoder-cn)和[可选：TRAE SOLO CN](#trae-solo-cn)。
 >
@@ -51,7 +55,7 @@
 | ✨ | **无需额外安装依赖** —— Python 标准库 + 本机 WorkBuddy 自带运行时，不用 `pip install` 或另装 Node；明文凭据只用 Python |
 | 📦 | **单文件** —— 完全自包含 |
 | ♻️ | **幂等安全** —— 先查状态，未签才领；重复运行不会多领 |
-| 🐱 | **成长中心** —— 自动领旅行礼物、派 Buddy、领取新任务、领任务奖、断登自动补登、连登奖励兑换、开盲盒抽奖、能量开 Buddy 盲盒 |
+| 🐱 | **成长中心** —— 自动领旅行礼物、派 Buddy、领取新任务、领任务奖、多端任务去重、等级任务、礼包补偿、活动页达标领奖、断登自动补登、连登奖励兑换、开盲盒抽奖、能量开 Buddy 盲盒 |
 | 🐾 | **成长中心轮询** —— 定时方案自带（Win 一键安装 / macOS 模板）：Buddy 一回来就领礼物并补派，把每日名额用满，不让礼物压到第二天 |
 | ⏰ | **双定时模式** —— AI 自动化（跨平台）或系统级静默（Win / macOS，零 token） |
 | 👥 | **多账号** —— 绑定多个账号后，一个账号跑完自动切下一个；任一账号失败不影响其余账号 |
@@ -65,10 +69,11 @@
 
 ## 📋 前置条件
 
-- ✅ 已安装并**登录过 WorkBuddy 桌面端**（登录后自动写出凭据文件，脚本靠它鉴权）；**Linux 没有**桌面端，登录过 [CodeBuddy CLI](https://www.codebuddy.cn) 即可，脚本会自动探测它的凭据
+- ✅ 已安装并**登录过 WorkBuddy 桌面端**（登录后自动写出凭据文件，脚本靠它鉴权；Windows 上的 **WorkBuddy AI 版**也会自动识别，见[工作原理](#workbuddy-ai)）；**Linux 没有**桌面端，登录过 [CodeBuddy CLI](https://www.codebuddy.cn) 即可，脚本会自动探测它的凭据
 - ✅ 本机有 **Python 3**（任意版本，无需任何第三方包）
+- ✅ Windows 用模式 B 定时（含 Qoder CN）需要 **Windows 8 及以上**：`.ps1` 依赖系统自带的 `ScheduledTasks` 模块，Windows 7 没有这个组件、升级 PowerShell 也补不上，`schtasks.exe` 不是同一套。实测环境是 Windows 10 22H2 + Windows PowerShell 5.1；Windows 11 只在 CI 里跑过，未做真机验证
 - ⬜ 可选：装了 `git` 就能直接 `clone`；没有的话去仓库页面 **Code → Download ZIP** 解压，效果一样
-- 🎁 可选：想顺便自动领 **Qoder CN** 的每日 100 Credits，需已登录 Qoder CN 桌面端；见[可选：Qoder CN](#qoder-cn)
+- 🎁 自动领取 **Qoder** 每日 100 Credits 需要登录对应版本的桌面端，并符合活动资格。[Qoder 安装方法](#qoder-cn)
 - 🎁 可选：想启用 **TRAE SOLO CN（TraeWork CN）** 签到，需在 Windows 登录过该客户端；见[可选：TRAE SOLO CN](#trae-solo-cn)
 
 ---
@@ -116,6 +121,7 @@ cd workbuddy-auto-signin
   ```text
   运行 <python> <signin.py 的绝对路径> auto，
   把命令输出的 JSON 里 report 字段的内容，直接一句话汇报给我。
+  如果输出了 update_hint，也把更新和反馈建议告诉我。
   若 JSON 的 needs_attention 为 true 或命令退出码非 0，额外提醒我处理。
   ```
 
@@ -178,6 +184,14 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 > 探测不到 Python 时脚本会提示你手动填：编辑 `install-windows.ps1`，把顶部的 `$ManualPythonw` 改成 `pythonw.exe` 的完整路径即可（`$ManualSignin` 同理，一般不用动）。任意 Python 3 自带的 `pythonw.exe` 都行，不限于系统 Python。
 
 **卸载**：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
+```
+
+与 `install-windows.ps1` 同粒度：只注销 `WorkBuddyAutoSignin` 和 `WorkBuddyGrowthPoll`，不碰 `QoderDailyCredits`。每个任务删完都会回读确认，确实不存在才报「完成」；任一步失败会打印可复制的手动命令并以退出码 `1` 结束。不动脚本文件、不删日志，日志路径在结尾打印出来。
+
+只想撤掉其中一个的话，手敲命令：
 
 ```powershell
 Unregister-ScheduledTask -TaskName "WorkBuddyAutoSignin" -Confirm:$false
@@ -377,6 +391,11 @@ python signin.py bind <名字> --force
 
 ## ⚙️ 工作原理
 
+<a id="workbuddy-ai"></a>
+
+<details>
+<summary>查看凭据兼容、WorkBuddy AI 版与签到流程</summary>
+
 登录后，WorkBuddy 桌面端写出 JSON 会话文件 `workbuddy-desktop.info`。旧版本的 `accessToken` 是明文字符串，新版本可能为 `$wbEncrypted` 字段信封。脚本先校验格式；受支持的 `sym-v1 / suite 1` 信封由本机客户端自带的运行时在隐藏子进程中解密，只通过内存管道返回 access token。脚本不处理 refresh token，登录及续期仍由客户端负责。
 
 | 凭据来源 | 支持情况 |
@@ -384,39 +403,53 @@ python signin.py bind <名字> --force
 | Windows / macOS 旧明文、Linux CodeBuddy CLI 明文 | 保留原路径，无需客户端解密运行时 |
 | Windows 新版字段加密 | 支持 `sym-v1 / suite 1`；5.6.2、5.7.3、5.8.3 已进行本机解密与只读认证验证，其他版本按格式与运行时能力检测 |
 | macOS 新版字段加密 | 已实现 `.app` 可执行文件发现及同一管道协议；尚待客户端实机验证 |
+| Windows · WorkBuddy AI 版 | 凭据为 `workbuddy-desktop-ai.info`，后端为 `https://www.workbuddy.ai`；加密凭据用 AI 版自己的 `WorkBuddyAI.exe` 解密。5.9.4 已进行本机解密与只读认证验证 |
 | 其他加密格式或不具备原生存储接口的运行时 | 明确返回 `AUTH_ERROR`，不发送无效令牌 |
+
+**WorkBuddy AI 版**的凭据结构与国内版相同，区别是文件名带 `-ai` 后缀、不写 `auth.endpoint`，只用 `auth.domain = www.workbuddy.ai` 标明后端。脚本据此把默认服务地址设为 `https://www.workbuddy.ai`，凭据里显式写了 `endpoint` 时仍以它为准。两版客户端各自持有解密密钥，所以运行时也按版本查找（`WorkBuddyAI\WorkBuddyAI.exe`、卸载项 `WorkBuddy AI <版本>`），不会拿另一版客户端去解密。两版都装且都登录时默认读国内版凭据；要跑 AI 版，用 `WORKBUDDY_AUTH_FILE` 指向 `workbuddy-desktop-ai.info`，或用 `bind <名字> --from <路径>` 把它绑定成一个账号。macOS 的 AI 版尚未适配。
 
 客户端升级可能改变私有接口或格式。先运行 `python signin.py doctor` 检查本地能力，再运行只读的 `python signin.py status` 验证服务端认证；`doctor` 成功不表示解密或服务端认证已验证。
 
 Windows 按 `WORKBUDDY_EXE → 默认安装目录 → 注册表` 的顺序发现客户端。只有默认目录找不到时，才读取当前用户和本机的 32/64 位卸载注册条目，支持自定义安装目录、带空格或逗号的路径。注册表权限不足或条目失效会跳过；未登记的安装仍可用 `WORKBUDDY_EXE` 指定路径。注册表探测只读取信息，不修改注册表，也不执行卸载命令。
+
+自 **WorkBuddy 5.12.1** 起，安装根目录的 `WorkBuddy.exe` 改为版本目录启动器（运行前会向标准输出打印 `activation-log`），真实 Electron 主程序位于 `versions/<版本>/WorkBuddy-app.exe`。自动发现优先从 `activation.record` 读取激活版本，再在对应目录寻找固定名称的客户端主程序（激活记录缺失或失效时按版本号降序回退），同时凭据助手支持从标准输出尾部逐行提取 JSON 回执以容忍启动器前缀日志；`WORKBUDDY_EXE` 显式覆盖时仍保持原样透传（5.12.1+ 请直接指向 `WorkBuddy-app.exe`）。
 
 签到流程：
 
 1. 📂 **定位**凭据文件（自动探测，或用 `WORKBUDDY_AUTH_FILE` 覆盖）
 2. 🔍 **查询** `POST /v2/billing/meter/checkin-activity-status` —— 今天是否已领？
 3. 🎁 **领取** 若未领，`POST /v2/billing/meter/daily-checkin`
-4. 🐱 **成长中心** 领旅行礼物 → 派 Buddy → 领取新任务（进度从领取才开始计）→ 领任务奖 → 断登自动补登（有补登卡时，每轮最多补一天）→ 连登奖励兑换 → 开盲盒 → 能量开 Buddy 盲盒
-5. 📤 **输出** 一行 JSON，`report` 字段是人话汇报
+4. 🐱 **成长中心** 领旅行礼物 → 派 Buddy → 同步扫描桌面与小程序（`miniprogram`）成长任务并去重接单与领奖 → 检查等级任务、新手礼包与补偿状态 → 轮询官方横幅与 `/portal/activity/tasks` 已达标活动奖励 → 断登自动补登（有补登卡时，每轮最多补一天）→ 连登奖励兑换 → 开盲盒 → 能量开 Buddy 盲盒（零伪造埋点，仅领取已达标或开放的幂等奖励）
+5. 📤 **输出** 一行 JSON，`report` 字段是人话汇报，并汇总当前剩余积分（`remaining_credits`）与未完成官方活动提醒（`pending_activities`）。多账号运行时，这两个字段在对应的 `accounts[]` 项中。
 
 补登只从服务端活跃日历中选择**当月、今天之前、活动上线之后且活跃分数为零**的日期，优先补最近的断点，每轮最多用一张卡。`makeup_dates` 是**已补登记录**，这些日期会被排除；日历缺失或格式异常时停止补登并提醒，不推测缺失日期的状态。规则与验证依据见[补登兼容说明](docs/plans/makeup-compatibility.md)。
 
 > [!NOTE]
 > 查询请求按网络错误或服务端 5xx 退避重试，次数受时间预算限制；补登、抽奖、领奖等写操作**不**重试，避免超时发生在服务端处理完成之后造成重复提交。两个签到接口例外——状态查询是只读的，领取接口本身幂等（当天重复领取只会返回「已签」，不会再发一次积分），故允许重试。整个运行受时间预算约束，详见「配置」。
 >
-> 所有请求都打到官方客户端用的同一个 endpoint（`https://copilot.tencent.com`）。签到接口系从桌面端 `app.asar` 逆向得到，仅供个人自动化使用。
+> 所有请求都打到官方客户端用的同一个 endpoint（国内版 `https://copilot.tencent.com`，AI 版 `https://www.workbuddy.ai`）。签到接口系从桌面端 `app.asar` 逆向得到，仅供个人自动化使用。
+
+</details>
 
 ---
 
 ## 🔧 配置
 
+<details>
+<summary>查看 WorkBuddy 环境变量</summary>
+
 | 环境变量 | 作用 |
 |---|---|
 | `WORKBUDDY_AUTH_FILE` | 自动探测失败时，手动指定凭据文件路径 |
 | `WORKBUDDY_ACCOUNTS_DIR` | 多账号清单与凭据副本的存放目录（默认脚本同目录的 `accounts/`）。目录里是本机登录凭据副本，建议放在只允许自己访问的位置 |
-| `WORKBUDDY_EXE` | 指定与加密凭据对应的客户端**可执行文件**；Windows 为 `WorkBuddy.exe`，macOS 为 `.app/Contents/MacOS/` 内实际可执行文件。路径错误时直接报告，不静默回退 |
+| `WORKBUDDY_EXE` | 指定与加密凭据对应的客户端**可执行文件**；Windows 5.12.1+ 请指向 `versions/<版本>/WorkBuddy-app.exe`（旧版为 `WorkBuddy.exe`，AI 版为 `WorkBuddyAI.exe`），macOS 为 `.app/Contents/MacOS/` 内实际可执行文件。路径错误时直接报告，不静默回退 |
 | `WORKBUDDY_SIGNIN_LOG` | `silent` 模式下日志文件路径（默认 `signin.log`） |
+| `WORKBUDDY_SERVERCHAN_SENDKEY` | 可选：Server酱 Turbo / Server酱³ 的 SendKey；配置后，`auto` / `silent` 每次执行发送一条脱敏汇报 |
 | `WORKBUDDY_BUDGET_SECONDS` | 单次运行的网络请求时间预算。签到类命令默认 `420`（7 分钟）、上限 `540`；`silent-poll` / `silent-growth` 轮询默认 `180`、上限 `240`。**Windows 上须为正数且小于对应计划任务的 `ExecutionTimeLimit`**（macOS launchd 无此限制）。非法值、`≤0` 或超上限都会夹到安全值，并在输出里附 `config_warning` |
 | `WORKBUDDY_GROWTH_LOG_EMPTY` | 设为 `1`（或 `true`/`yes`/`on`）时，`silent-poll` 连空跑也写日志；默认只在领到东西或出错时记录 |
+| `WORKBUDDY_CAMPAIGN_CODES` | 可选：逗号分隔的官方 `portal/activity/tasks` 活动码列表；未设时自动扫描横幅关联与内置活动码 |
+
+</details>
 
 > [!NOTE]
 > 时间预算须小于计划任务的 `ExecutionTimeLimit`。两个任务的时限不同，所以上限也分开算：签到任务 PT10M → 上限 `540`，轮询任务 PT5M → 上限 `240`，各留 60 秒给解释器启动和收尾。网络异常时单个请求最坏要耗 30 秒，若不设上限，接口逐个超时会把任务跑穿被系统强杀——而结果是在最后才写日志的，当天记录会整条丢失。预算耗尽时脚本主动收尾并如实记录，剩余项留到下次。
@@ -427,7 +460,42 @@ Windows 按 `WORKBUDDY_EXE → 默认安装目录 → 注册表` 的顺序发现
 
 ---
 
+## 📲 可选：Server酱每日签到通知
+
+Linux 小主机可以用 cron 直接运行脚本，并通过 [Server酱 Turbo](https://sct.ftqq.com/) 或 [Server酱³](https://sc3.ft07.com/) 接收每日签到汇报。先在对应平台配置接收渠道并取得 SendKey，再将它设置到运行 `signin.py` 的环境中。无需安装额外 Python 包，脚本仍可单文件部署。
+
+手动运行示例：
+
+```bash
+export WORKBUDDY_SERVERCHAN_SENDKEY='替换为你的 SendKey'
+python3 /你的路径/workbuddy-auto-signin/signin.py auto
+```
+
+cron 不会自动继承终端里临时 export 的变量。可在 `crontab -e` 中给每日任务配置：
+
+```cron
+WORKBUDDY_SERVERCHAN_SENDKEY=替换为你的SendKey
+5 0 * * * /usr/bin/python3 /你的路径/workbuddy-auto-signin/signin.py silent
+```
+
+- 不配置 SendKey 时不发送通知。`SCT...` 使用 Turbo，`sctp<用户编号>t...` 使用 Server酱³ 的官方接口。
+- 仅 `auto` / `silent` 发送：成功、已签过、无活动或失败都会汇报；多账号轮转后汇总成一条。普通轮询、查询、自检和账号管理命令不推送。
+- 每次执行发送一次，不做跨次去重。重复运行或用 `auto` 做成长轮询会增加消息数，请按渠道额度安排频率。
+- 发送内容取自脱敏后的 `report`，可能含账号别名；不发送完整接口响应或认证请求头。SendKey 应保存在本机配置中，不要提交到仓库。
+- 推送请求的超时为 5 秒，不重试。失败时在本地输出或日志里附 `notification_warning`，签到结果和退出码保持原有含义。
+
+---
+
 ## 🧪 排错
+
+需要处理的结果会在 `update_hint` 中附上更新和反馈链接。先核对计划任务或 AI 自动化实际运行的 `signin.py` 路径。通过 Git 克隆安装时，可在仓库目录运行 `git pull --ff-only`。直接下载脚本时，请从项目仓库下载最新版并替换对应文件。[项目仓库](https://github.com/88lin/workbuddy-auto-signin)
+
+也可以把下面这段指令交给 AI 助手。
+
+> 帮我确认 WorkBuddy 自动签到实际用的是哪份脚本，再把它更新到官方仓库最新版。保留本机的账号配置和定时任务，更新后运行 `python signin.py doctor` 和 `python signin.py status`，告诉我检查结果。[项目仓库](https://github.com/88lin/workbuddy-auto-signin)
+
+<details>
+<summary>查看详细错误码与处理方法</summary>
 
 | 现象 | 处理 |
 |---|---|
@@ -458,6 +526,8 @@ Windows 按 `WORKBUDDY_EXE → 默认安装目录 → 注册表` 的顺序发现
 | `DEFERRED` / 多账号提示留到下一轮 | 时间预算不够再跑一个账号，属正常保护；账号数多时调大 `WORKBUDDY_BUDGET_SECONDS`（须小于计划任务时限） |
 | `MISSING` / 凭据副本丢失 | `accounts/` 里的快照被删了：重新登录该账号后 `python signin.py bind <名字> --force` |
 
+</details>
+
 > [!IMPORTANT]
 > 需要处理的结果会附 `needs_attention: true`；静默模式也会记录认证错误。成长中心部分步骤成功不会掩盖其他步骤的硬失败，失败原因会同时进入 `report`。`status` / `claim` / `all` 请求失败返回非零退出码，`all` 的状态查询失败时不会继续领取。
 
@@ -465,19 +535,24 @@ Windows 按 `WORKBUDDY_EXE → 默认安装目录 → 注册表` 的顺序发现
 
 <a id="qoder-cn"></a>
 
-## 🎁 可选：Qoder CN 每日 100 Credits
+## 🎁 可选：Qoder 每日 100 Credits
 
-同一个仓库还附带一个**独立**的 `qoder_signin.py`：自动领取 [Qoder CN](https://docs.qoder.cn/events/100credits) 个人用户每天 100 通用 Credits。它和 WorkBuddy 脚本、两个 WorkBuddy 定时任务互不影响，可以只装其中一个。
+独立的 `qoder_signin.py` 为符合活动资格的个人账号自动领取每日 100 通用 Credits。Windows 支持两个版本，macOS 支持 Qoder CN。[Qoder CN 官方规则](https://docs.qoder.cn/events/100credits) · [Qoder 国际版官方规则](https://docs.qoder.com/events/100credits)
 
 活动规则（以官方页面为准）：
 
 - 每天 **10:00（UTC+8）** 刷新，每个窗口可领 **100 Credits**，领取后 **30 天**有效
-- 仅限个人用户；**没有补领**，错过当天窗口就没了
+- Qoder CN 面向**试用期用户、专业版/高级版/旗舰版个人付费订阅用户，以及有效会员卡用户**。
+- Qoder 国际版面向 **Pro 试用期用户和 Lite / Pro / Pro+ / Ultra 个人付费订阅用户**。
+- **免费体验版自 2026 年 11 月 19 日 10:00（UTC+8）起不再开放领取**；团队版及企业订阅用户也不适用
+- 调整前已领取的 Credits 不会被收回，各笔奖励在原有 30 天有效期内继续可用；试用、订阅或会员卡失效后，从下一轮起不再符合领取条件
+- **没有补领**，错过当天窗口就没了
 - 领取接口幂等：同一窗口重复调用只返回已领取，不会多发
 
 ### 前置条件
 
-- 已安装并**登录过 Qoder CN 桌面端**（Windows / macOS）
+- 账号符合对应版本的活动资格
+- 已安装并**登录过对应版本的 Qoder 桌面端**
 - 本机有 **Python 3**（与 WorkBuddy 共用即可，无第三方包）
 
 > 自动读取登录态支持 **Windows** 与 **macOS**：
@@ -489,11 +564,20 @@ Windows 按 `WORKBUDDY_EXE → 默认安装目录 → 注册表` 的顺序发现
 >
 > Linux 暂无自动读取，可设 `QODER_TOKEN`，但令牌会过期，不推荐长期保存。
 
+> [!NOTE]
+> 免费体验版用户可使用本节下方的卸载命令停止 Qoder 每日领取任务。资格调整后反复重新登录不会恢复领取资格。`doctor` 只检查本地登录态和设备组件，不校验活动资格；资格以官方客户端及服务端当前返回为准。
+
 ### 一键安装（Windows）
 
 ```powershell
+# Qoder CN
 powershell -ExecutionPolicy Bypass -File .\install-qoder-windows.ps1
+
+# Qoder 国际版
+powershell -ExecutionPolicy Bypass -File .\install-qoder-windows.ps1 -International
 ```
+
+两个版本共用 `QoderDailyCredits` 任务。重跑安装命令会将该任务切换到所选版本。
 
 只创建一个任务，不碰 `WorkBuddyAutoSignin` / `WorkBuddyGrowthPoll`：
 
@@ -504,7 +588,7 @@ powershell -ExecutionPolicy Bypass -File .\install-qoder-windows.ps1
 触发时间会按活动刷新时间（UTC+8 10:00）换算成本机时间；在国内时区就是上面这几个点。五次触发是为了兜住「10:05 时活动还没下发 / 刚开机网络没就绪」；领取本身幂等，已领过只会查询，不会重复领。
 
 > [!NOTE]
-> 脚本**不会**自动使用 refresh token 续期。这样不会和桌面端争抢刷新令牌轮换，代价是登录态过期后需要你打开一次 Qoder CN 桌面端。输出里的 `token_expires_at` 是当前令牌的到期时间；`AUTH_REJECTED` 就是提醒你重新登录。
+> 登录有效期由客户端管理。若出现 `AUTH_REJECTED`，请打开对应版本的 Qoder 桌面端重新登录。输出中的 `token_expires_at` 是当前登录态的到期时间。
 
 ### 一键安装（macOS）
 
@@ -535,11 +619,23 @@ python qoder_signin.py auto --dry-run  # 只报告会领到什么
 python qoder_signin.py auto            # 真的领取（幂等）
 ```
 
+Windows 国际版在命令后加 `--international`，例如 `python qoder_signin.py status --international`。该模式读取 `%APPDATA%\com.qoder.app*` 下的国际版登录态，连接 `https://openapi.qoder.sh`，自动领取范围为每天 10:00（UTC+8）刷新的 100 Credits 活动。
+
 `doctor` / `status` / `auto` 都输出一行 JSON。领取成功时 `report` 形如 `成功领取 100 Credits（act-20261013-146，领取后 30 天有效）`；本窗口已领过则是 `本周期已领取 100 Credits（...）`。
 
 **日志**：默认写在脚本同目录的 `qoder_signin.log`。和 WorkBuddy 轮询一样，只有**真领到、活动异常或出错**才落盘；「已领过」「没有活动」不写。想连空跑也记录，设 `QODER_SIGNIN_LOG_EMPTY=1`。
 
 **卸载**：
+
+Windows：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall-qoder-windows.ps1
+```
+
+与 `install-qoder-windows.ps1` 同粒度：只注销 `QoderDailyCredits`，不碰 WorkBuddy 那两个任务。删完会回读确认，确实不存在才报「完成」；失败会打印可复制的手动命令并以退出码 `1` 结束。不动脚本文件、不删日志，日志路径在结尾打印出来。
+
+只想手敲一条的话：
 
 ```powershell
 Unregister-ScheduledTask -TaskName "QoderDailyCredits" -Confirm:$false
@@ -553,6 +649,8 @@ bash uninstall-qoder-macos.sh
 
 ### 配置
 
+登录态、服务地址和设备组件的环境变量覆盖项用于默认的 Qoder CN 模式。日志设置适用于两版。
+
 | 环境变量 | 作用 |
 |---|---|
 | `QODER_AUTH_DIR` | 指定 Qoder CN 数据目录；Windows 默认扫描 `%APPDATA%\com.qodercn.app*`，macOS 默认扫描 `~/Library/Application Support/com.qodercn.app*` |
@@ -564,10 +662,10 @@ bash uninstall-qoder-macos.sh
 | `QODER_SIGNIN_LOG_EMPTY=1` | 空跑也写日志 |
 
 > [!TIP]
-> 装完先跑一次 `python qoder_signin.py doctor` 和 `python qoder_signin.py status`：前者确认本机能解密登录态，后者确认服务端认证和活动下发正常。两者都不领取，可以放心重复执行。
+> 安装后可运行 `python qoder_signin.py doctor` 检查登录态，再运行 `python qoder_signin.py status` 检查服务端活动下发。国际版在两个命令末尾都加 `--international`。这两个命令只查询状态。
 
 > [!WARNING]
-> Credits 领取接口同样是从桌面端行为推导的，服务端改一版就可能失效。脚本不含任何密钥，只读取运行者本机的 Qoder CN 登录态；不会打印 token，也不会改写登录态文件。使用风险自负，请遵守 Qoder 的服务条款。
+> Credits 领取接口同样是从桌面端行为推导的，服务端改一版就可能失效。脚本只读取运行者本机对应版本的 Qoder 登录态。使用风险自负，请遵守 Qoder 的服务条款。
 
 ---
 

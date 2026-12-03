@@ -32,6 +32,7 @@ class HostnameHeaderTests(unittest.TestCase):
             mock.patch.object(http.client.HTTPSConnection, "connect", autospec=True,
                               side_effect=self.connect),
             mock.patch.object(qoder.urllib.request, "urlopen", side_effect=opener.open),
+            mock.patch.object(qoder, "_send_notify"),  # 通知系统不干扰请求计数
             mock.patch.dict(qoder.os.environ, {
                 "QODER_TOKEN": "", "QODER_BASE_URL": "https://qoder.invalid",
             }),

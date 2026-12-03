@@ -46,6 +46,10 @@ class ServerChanTests(unittest.TestCase):
         self.http = patch.object(signin.urllib.request, "urlopen", return_value=Response())
         self.urlopen = self.http.start()
         self.addCleanup(self.http.stop)
+        # 通知系统不干扰 Server酱 请求计数
+        notify_patch = patch.object(signin, "_send_notify")
+        notify_patch.start()
+        self.addCleanup(notify_patch.stop)
 
     def emit(self, out=None, action="silent"):
         out = out or {"result": "CLAIMED", "report": "成功领取 100 积分"}

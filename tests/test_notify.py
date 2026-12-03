@@ -15,6 +15,10 @@ import notify.config
 import notify.channels
 from notify.channels import wechat_work
 
+# 安全网：确保测试中不会发出真实的 HTTP 请求
+_urlopen_patcher = patch("urllib.request.urlopen")
+_urlopen_patcher.start()
+
 
 class ConfigTestCase(unittest.TestCase):
     def setUp(self):

@@ -774,16 +774,9 @@ python notify_test.py
 
 ## 📊 Star History
 
-<p align="center">
-<a href="https://trendshift.io/repositories/196490?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-196490" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/196490/daily?language=Python" alt="88lin%2Fworkbuddy-auto-signin | Trendshift" width="250" height="55"/></a>
-</p>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gray-pigeons/workbuddy-auto-signin/star-history/assets/my-star-history/star-history-dark.svg">
-  <img alt="Star History" src="https://raw.githubusercontent.com/gray-pigeons/workbuddy-auto-signin/star-history/assets/my-star-history/star-history-light.svg">
-</picture>
-
 <div align="center">
+
+[![Star History Chart](https://img.shields.io/github/stars/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/stargazers)
 
 **看到这儿了，说明这脚本大概率对你有用 —— 那就[点个 ⭐ Star](https://github.com/gray-pigeons/workbuddy-auto-signin) 吧**
 

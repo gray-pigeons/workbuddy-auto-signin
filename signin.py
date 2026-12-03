@@ -2696,6 +2696,11 @@ def _run_rotation(action, contexts, warnings):
                "code": code, "report": out.get("report")}
         if out.get("uid_hint"):
             row["uid"] = out["uid_hint"]
+        # 通知系统需要从每个账号结果中提取积分/连签等字段
+        row["credits_gained"] = as_int(out.get("credits_gained"), 0)
+        row["total_credits"] = out.get("total_credits")
+        row["streak_days"] = out.get("streak_days")
+        row["credit"] = out.get("credit")
         results.append(row)
         _record_account_run(label, out, code, entry)
 
@@ -2711,8 +2716,10 @@ def _run_rotation(action, contexts, warnings):
         out["trigger"] = "poll"
         if (not quiet_all) or _env_flag("WORKBUDDY_GROWTH_LOG_EMPTY"):
             emit(out, action)
+            _send_notify("WorkBuddy", out, action, quiet=quiet_all)
         return overall
     emit(out, action)
+    _send_notify("WorkBuddy", out, action)
     return overall
 
 
@@ -2765,9 +2772,26 @@ def _run(action, account=None, source=None, force=False):
         if action in POLL_ACTIONS:
             if (not quiet) or _env_flag("WORKBUDDY_GROWTH_LOG_EMPTY"):
                 emit(out, action)
+                _send_notify("WorkBuddy", out, action, quiet=quiet)
         else:
             emit(out, action)
+            _send_notify("WorkBuddy", out, action)
     return code
+
+
+def _send_notify(platform, out, action, quiet=False):
+    """发送签到通知；通知系统自身的任何异常都不影响签到主流程。
+
+    quiet=True 时跳过通知（轮询空跑不刷屏）。
+    """
+    try:
+        from notify import send_notification, send_notification_if_noteworthy
+        if quiet:
+            send_notification_if_noteworthy(platform, out, action, quiet)
+        else:
+            send_notification(platform, out, action)
+    except Exception:
+        pass
 
 if __name__ == "__main__":
     sys.exit(main())

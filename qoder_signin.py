@@ -1084,6 +1084,23 @@ def run_status(api):
     return out, 0
 
 
+def _send_notify(platform, out, action, quiet=False):
+    """发送签到通知；通知系统自身的任何异常都不影响签到主流程。
+
+    doctor / status 命令不推送通知。quiet=True 时跳过（静默空跑不刷屏）。
+    """
+    if action in ("doctor", "status"):
+        return
+    try:
+        from notify import send_notification, send_notification_if_noteworthy
+        if quiet:
+            send_notification_if_noteworthy(platform, out, action, quiet)
+        else:
+            send_notification(platform, out, action)
+    except Exception:
+        pass
+
+
 def run(action, dry_run=False, once=False, base_url=None):
     if action not in ("auto", "silent", "status", "doctor"):
         out = _result("ERROR", "未知命令：%s（可用：auto / silent / status / doctor）" % action)
@@ -1107,6 +1124,7 @@ def run(action, dry_run=False, once=False, base_url=None):
                       "登录态已于 %s 过期，请打开 Qoder CN 桌面端重新登录"
                       % sess.get("expiresAt"), token_expires_at=sess.get("expiresAt"))
         emit(out, action)
+        _send_notify("Qoder CN", out, action)
         return 1
 
     api = Api(token, base_url or os.environ.get("QODER_BASE_URL") or DEFAULT_BASE_URL,
@@ -1122,6 +1140,7 @@ def run(action, dry_run=False, once=False, base_url=None):
         out["token_expires_at"] = sess.get("expiresAt")
     quiet = out.get("result") in QUIET_RESULTS and not out.get("needs_attention")
     emit(out, action, quiet=quiet)
+    _send_notify("Qoder CN", out, action, quiet=quiet)
     return 0 if out.get("result") in ("CLAIMED", "ALREADY", "INACTIVE", "DRY_RUN") else 1
 
 

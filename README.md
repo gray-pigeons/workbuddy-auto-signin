@@ -56,6 +56,7 @@
 | ⏰ | **双定时模式** —— AI 自动化（跨平台）或系统级静默（Win / macOS，零 token） |
 | 👥 | **多账号** —— 绑定多个账号后，一个账号跑完自动切下一个；任一账号失败不影响其余账号 |
 | 📣 | **智能汇报** —— 一行 JSON，如 `成功领取 100 积分（连续 7 天，累计 700 积分）` |
+| 📨 | **通知推送** —— 签到完成后自动推送企业微信群机器人消息，支持多平台汇总与扩展渠道 |
 | 💪 | **健壮** —— 兼容明文与受支持的加密凭据，区分格式错误、认证拒绝、权限限制及非签到季 |
 | 🌍 | **跨平台** —— 自动探测 Windows / macOS / Linux 凭据文件 |
 | 🔐 | **无密钥** —— 仓库不含任何密钥，只读取运行者本机登录凭据 |
@@ -597,6 +598,65 @@ TRAE 签到接口及登录态格式根据客户端实现和公开自动化项目
 
 ---
 
+## 📣 签到结果通知推送
+
+签到完成后，脚本可通过已配置的渠道自动推送签到结果到企业微信群等。当前已实现**企业微信群机器人 Webhook**，并预留钉钉、飞书、通用 Webhook 渠道配置。
+
+### 快速开始
+
+```bash
+# 1. 复制配置模板
+cp notify_config.json.example notify_config.json
+
+# 2. 编辑 notify_config.json，填入企业微信 webhook 地址，设 enabled: true
+#    webhook 地址在企业微信群 → 右键群名 → 添加群机器人 → 复制 Webhook
+
+# 3. 测试通知是否通了
+python notify_test.py
+```
+
+### 消息效果
+
+企业微信群收到 markdown 消息：
+
+```
+## WorkBuddy 签到报告
+> 2026-12-03T21:04  ·  auto
+
+**汇总**: 3个账号  ·  成功领取 1  ·  已签 1  ·  失败 1  ·  本次 **+100 积分**
+
+---
+
+**[work]** ✅ 成功领取 100 积分
+> 连续 7 天  ·  累计 5000 积分
+
+**[home]** ✅ 今日已签
+> 连续 16 天  ·  累计 3200 积分
+
+**[dev]** ❌ 该账号的登录凭据已于 2026-11-01 10:00 过期
+```
+
+三个平台（WorkBuddy / Qoder CN / TRAE SOLO CN）签到完成后都会自动推送类似消息，标题自动显示平台名。轮询空跑不刷屏，只有真正领到东西或有失败时才推送。
+
+### 配置文件
+
+| 字段 | 说明 |
+|---|---|
+| `channels.wechat_work.enabled` | `true` 启用企业微信推送 |
+| `channels.wechat_work.webhook_url` | 完整的 webhook 地址（含 key 参数） |
+| `WORKBUDDY_NOTIFY_CONFIG` | 环境变量，覆盖配置文件路径 |
+
+详细配置方法、多平台字段适配、消息数据结构与扩展新渠道的完整流程见[通知系统配置与集成指南](docs/notification-guide.md)。
+
+### 扩展新渠道
+
+新增渠道只需 3 步：在 `notify/channels/` 下创建模块实现 `send()` → 在注册表 `CHANNELS` 添加一行 → 配置文件设 `enabled: true`。钉钉、飞书、通用 Webhook 的配置结构已预留。
+
+> [!NOTE]
+> `notify_config.json` 含 webhook 地址，已加入 `.gitignore`，不要提交到 git。
+
+---
+
 ## 🔐 安全与隐私
 
 - 脚本只读取**你自己本机**的 WorkBuddy 会话文件，不含、不内嵌、不传输任何第三方密钥
@@ -638,3 +698,18 @@ TRAE 签到接口及登录态格式根据客户端实现和公开自动化项目
 ## 📄 协议
 
 [MIT](LICENSE) · © 2026 原作者 [88lin](https://dev.88lin.eu.org/) · 当前维护者：[gray-pigeons](https://github.com/gray-pigeons) · 仓库：[gray-pigeons/workbuddy-auto-signin](https://github.com/gray-pigeons/workbuddy-auto-signin)
+
+---
+
+## 📈 GitHub 统计
+
+<div align="center">
+
+[![Stars](https://img.shields.io/github/stars/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/stargazers)
+[![Forks](https://img.shields.io/github/forks/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/forks)
+[![Watchers](https://img.shields.io/github/watchers/gray-pigeons/workbuddy-auto-signin?style=social)](https://github.com/gray-pigeons/workbuddy-auto-signin/watchers)
+[![Open Issues](https://img.shields.io/github/issues/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&color=3B82F6)](https://github.com/gray-pigeons/workbuddy-auto-signin/issues)
+[![CI](https://img.shields.io/github/actions/workflow/status/gray-pigeons/workbuddy-auto-signin/tests.yml?style=flat&logo=github&logoColor=white&label=CI&color=10B981)](https://github.com/gray-pigeons/workbuddy-auto-signin/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/gray-pigeons/workbuddy-auto-signin?style=flat&logo=github&logoColor=white&label=Release&color=8B5CF6)](https://github.com/gray-pigeons/workbuddy-auto-signin/releases)
+
+</div>

@@ -10,3 +10,5 @@ qoder_signin.log
 trae_signin.log
 # 多账号凭据快照：本机登录凭据副本，绝不能提交
 accounts/
+# 通知配置：含 webhook 地址，不提交
+notify_config.json

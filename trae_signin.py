@@ -394,6 +394,37 @@ def emit(out, action):
             handle.write(line)
 
 
+def _safe_int(v, default=0):
+    """安全转 int；失败时返回 default。"""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _send_notify(platform, out, action):
+    """发送签到通知；通知系统自身的任何异常都不影响签到主流程。
+
+    doctor 命令不推送通知。silent 模式下 ALREADY/INACTIVE 不推送（避免刷屏）。
+    """
+    if action == "doctor":
+        return
+    try:
+        from notify import send_notification, send_notification_if_noteworthy
+        # 合并 credits + extra_credits 为 credits_gained（不修改原始 out）
+        out = dict(out)
+        total = _safe_int(out.get("credits"), 0) + _safe_int(out.get("extra_credits"), 0)
+        out["credits_gained"] = total
+        out["credit"] = total  # 让 markdown 显示"成功领取 N 积分"时用合并值
+        quiet = action == "silent" and out.get("result") in ("ALREADY", "INACTIVE")
+        if quiet:
+            send_notification_if_noteworthy(platform, out, action, quiet)
+        else:
+            send_notification(platform, out, action)
+    except Exception:
+        pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", nargs="?", default="auto", choices=("doctor", "status", "auto", "silent"))
@@ -417,6 +448,7 @@ def main(argv=None):
     except Exception as exc:
         out = result("ERROR", "脚本运行异常（%s）" % type(exc).__name__)
     emit(out, args.action)
+    _send_notify("TRAE SOLO CN", out, args.action)
     return 1 if out["needs_attention"] else 0
 
 

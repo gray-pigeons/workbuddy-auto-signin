@@ -1,0 +1,25 @@
+{
+  "_comment": "通知渠道全局配置。enabled=true 的渠道会在签到完成后自动推送消息。新增渠道只需在 channels 下添加配置并实现对应模块。",
+  "channels": {
+    "wechat_work": {
+      "enabled": false,
+      "webhook_url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=你的KEY"
+    },
+    "dingtalk": {
+      "enabled": false,
+      "webhook_url": "",
+      "secret": ""
+    },
+    "feishu": {
+      "enabled": false,
+      "webhook_url": "",
+      "secret": ""
+    },
+    "generic_webhook": {
+      "enabled": false,
+      "webhook_url": "",
+      "headers": {},
+      "msgtype": "markdown"
+    }
+  }
+}
